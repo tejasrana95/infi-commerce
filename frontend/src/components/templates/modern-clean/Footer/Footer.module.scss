@@ -560,4 +560,8 @@
 // Container
 .container {
     @include container;
+
+    .elementText p img {
+        max-width: 200px;
+    }
 }

@@ -10,6 +10,7 @@ import { useCurrency } from '@/hooks/useCurrency';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements } from '@stripe/react-stripe-js';
 import StripePaymentForm from '@/components/payment/StripePaymentForm';
+import CheckoutLoader, { InlineSpinner } from '@/components/core/modules/checkout/CheckoutLoader';
 import styles from './page.module.scss';
 
 interface OrderData {
@@ -85,6 +86,9 @@ export default function OrderPaymentPage() {
     const [paymentData, setPaymentData] = useState<PaymentInitData | null>(null);
     const [isCOD, setIsCOD] = useState(false);
     const [stripePromise, setStripePromise] = useState<Promise<any> | null>(null);
+    // Tracks whether the actual payment UI (Stripe Elements / gateway form) is
+    // ready to accept input. Keeps a loader up until then.
+    const [paymentUiReady, setPaymentUiReady] = useState(false);
 
     const guestEmail = searchParams.get('guestEmail');
     const queryString = guestEmail ? `?guestEmail=${encodeURIComponent(guestEmail)}` : '';
@@ -105,6 +109,7 @@ export default function OrderPaymentPage() {
         try {
             setLoading(true);
             setError(null);
+            setPaymentUiReady(false);
             // First, fetch order details
             const orderResponse = await apiClient.get(`/orders/${orderId}${queryString}`);
             const orderData = orderResponse.data;;
@@ -124,6 +129,7 @@ export default function OrderPaymentPage() {
             if (paymentResponse.data?.requiresPayment === false) {
                 // COD or other offline method
                 setIsCOD(true);
+                setPaymentUiReady(true);
                 setLoading(false);
                 return;
             }
@@ -135,24 +141,38 @@ export default function OrderPaymentPage() {
 
             if (gateway === 'razorpay') {
                 await loadRazorpayScript();
+                setPaymentUiReady(true);
             } else if (gateway === 'stripe') {
                 // Load Stripe with publishable key
                 if (paymentResponse.data.stripe?.publishableKey) {
                     const stripe = loadStripe(paymentResponse.data.stripe.publishableKey);
                     setStripePromise(stripe);
+                    // Stripe Signals readiness via PaymentElement's onReady callback.
+                } else {
+                    setPaymentUiReady(true);
                 }
-            } else if (gateway === 'paypal') {
-                // PayPal redirect happens on button click
+            } else {
+                // PayPal redirects on button click; any other gateway is ready now.
+                setPaymentUiReady(true);
             }
 
         } catch (err: unknown) {
             const message = getErrorMessage(err);
             console.error('Payment initialization error:', message);
             setError(message || 'Failed to initialize payment');
+            setPaymentUiReady(true);
         } finally {
             setLoading(false);
         }
     };
+
+    // Safety net: never let the "preparing payment" overlay get stuck if a
+    // gateway (e.g. Stripe Elements) fails to report readiness.
+    useEffect(() => {
+        if (loading || error || isCOD || paymentUiReady) return;
+        const timer = setTimeout(() => setPaymentUiReady(true), 15000);
+        return () => clearTimeout(timer);
+    }, [loading, error, isCOD, paymentUiReady]);
 
     // Load Razorpay script
     const loadRazorpayScript = (): Promise<void> => {
@@ -171,8 +191,11 @@ export default function OrderPaymentPage() {
     };
 
     // Handle Razorpay payment
-    const handleRazorpayPayment = async () => {
-        if (!paymentData?.razorpay) return;
+    const handleRazorpayPayment = () => {
+        if (!paymentData?.razorpay) {
+            setProcessing(false);
+            return;
+        }
 
         const options = {
             key: paymentData.razorpay.key,
@@ -183,9 +206,8 @@ export default function OrderPaymentPage() {
             order_id: paymentData.razorpay.orderId,
             prefill: paymentData.razorpay.prefill,
             handler: async (response: unknown) => {
-                // Payment successful - notify backend
+                // Payment successful - notify backend (keep the loader up until redirect)
                 try {
-                    setProcessing(true);
                     const r = response as Record<string, any>;
                     await apiClient.post(`/orders/${orderId}/payment-success`, {
                         paymentId: r.razorpay_payment_id,
@@ -202,12 +224,12 @@ export default function OrderPaymentPage() {
                     const message = getErrorMessage(err as unknown);
                     console.error('Error confirming payment:', message);
                     toast.error('Payment received but confirmation failed. Please contact support.');
-                } finally {
                     setProcessing(false);
                 }
             },
             modal: {
                 ondismiss: () => {
+                    setProcessing(false);
                     toast.info('Payment cancelled');
                 },
             },
@@ -216,28 +238,39 @@ export default function OrderPaymentPage() {
             },
         };
 
-        const razorpay = new (window as any).Razorpay(options);
-        razorpay.on('payment.failed', async (response: unknown) => {
-            try {
-                const r = response as Record<string, any>;
-                await apiClient.post(`/orders/${orderId}/payment-failed`, {
-                    paymentDetails: {
-                        error: r.error,
-                    },
-                });
-                toast.error(`Payment failed: ${r.error?.description || 'Unknown error'}`);
-            } catch (err) {
-                const message = getErrorMessage(err as unknown);
-                console.error('Error reporting payment failure:', message);
-            }
-        });
-        razorpay.open();
+        try {
+            const razorpay = new (window as any).Razorpay(options);
+            razorpay.on('payment.failed', async (response: unknown) => {
+                try {
+                    const r = response as Record<string, any>;
+                    await apiClient.post(`/orders/${orderId}/payment-failed`, {
+                        paymentDetails: {
+                            error: r.error,
+                        },
+                    });
+                    toast.error(`Payment failed: ${r.error?.description || 'Unknown error'}`);
+                } catch (err) {
+                    const message = getErrorMessage(err as unknown);
+                    console.error('Error reporting payment failure:', message);
+                } finally {
+                    setProcessing(false);
+                }
+            });
+            razorpay.open();
+        } catch (err) {
+            console.error('Failed to open payment gateway:', err);
+            toast.error('Unable to open the payment gateway. Please try again.');
+            setProcessing(false);
+        }
     };
 
     // Handle PayPal redirect
     const handlePayPalPayment = () => {
         if (paymentData?.paypal?.redirectUrl) {
             window.location.href = paymentData.paypal.redirectUrl;
+        } else {
+            toast.error('PayPal is not available right now. Please try another method.');
+            setProcessing(false);
         }
     };
 
@@ -260,31 +293,25 @@ export default function OrderPaymentPage() {
     };
 
     // Handle pay button click
-    const handlePayNow = async () => {
-        if (!paymentData) return;
+    const handlePayNow = () => {
+        if (!paymentData || processing) return;
 
         setProcessing(true);
 
-        try {
-            switch (paymentData.gatewayType) {
-                case 'razorpay':
-                    await handleRazorpayPayment();
-                    break;
-                case 'paypal':
-                    handlePayPalPayment();
-                    break;
-                case 'stripe':
-                    // Stripe payment is handled by Stripe Elements form, not this button
-                    // This case should never be reached as the button is hidden for Stripe
-                    break;
-                default:
-                    toast.error('Unknown payment method');
-            }
-        } catch (err) {
-            console.error('Payment error:', err);
-            toast.error('Failed to process payment');
-        } finally {
-            setProcessing(false);
+        switch (paymentData.gatewayType) {
+            case 'razorpay':
+                handleRazorpayPayment();
+                break;
+            case 'paypal':
+                handlePayPalPayment();
+                break;
+            case 'stripe':
+                // Stripe payments are handled by the Stripe Elements form.
+                setProcessing(false);
+                break;
+            default:
+                toast.error('Unknown payment method');
+                setProcessing(false);
         }
     };
 
@@ -461,6 +488,7 @@ export default function OrderPaymentPage() {
                                         orderId={orderId}
                                         onSuccess={handleStripeSuccess}
                                         onError={handleStripeError}
+                                        onReady={() => setPaymentUiReady(true)}
                                         queryString={queryString}
                                     />
                                 </Elements>
@@ -475,8 +503,16 @@ export default function OrderPaymentPage() {
                                     className={styles.payButton}
                                     onClick={handlePayNow}
                                     disabled={processing}
+                                    aria-busy={processing}
                                 >
-                                    {processing ? 'Processing...' : `Pay ${convertAndFormat(order?.total || 0, order?.currency || 'USD', order?.exchangeRate || 1)}`}
+                                    {processing ? (
+                                        <>
+                                            <InlineSpinner className={styles.buttonSpinner} />
+                                            Opening secure payment…
+                                        </>
+                                    ) : (
+                                        `Pay ${convertAndFormat(order?.total || 0, order?.currency || 'USD', order?.exchangeRate || 1)}`
+                                    )}
                                 </button>
 
                                 <div className={styles.cancelLink} onClick={handleCancel}>
@@ -487,6 +523,16 @@ export default function OrderPaymentPage() {
                     </div>
                 </div>
             </div>
+
+            <CheckoutLoader
+                open={processing || !paymentUiReady}
+                title={processing ? 'Securing your payment' : 'Preparing secure payment'}
+                message={
+                    processing
+                        ? "Please don't close or refresh this window while we connect to the payment gateway."
+                        : 'Loading the secure payment form. This only takes a moment.'
+                }
+            />
         </div>
     );
 }

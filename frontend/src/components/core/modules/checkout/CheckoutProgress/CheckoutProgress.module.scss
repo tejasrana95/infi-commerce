@@ -1,51 +1,133 @@
 // CheckoutProgress Module Styles
 @use '@/styles/breakpoints' as *;
+@use '../checkout-ui' as *;
 
 .progressContainer {
-    background: white;
-    border-radius: 12px;
-    padding: 1.5rem 2rem;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    --step-size: 42px;
+    --step-track-color: #e6e9f0;
+    --step-primary: var(--color-primary, #2563eb);
+    --step-muted: #64748b;
+    --step-text: #0f172a;
+
+    background: $surface;
+    border: 1px solid $border;
+    border-radius: $radius-lg;
+    padding: 1.1rem 1.6rem;
+    box-shadow: 0 10px 30px -26px rgba(15, 23, 42, 0.45);
+}
+
+.mobileHeader {
+    display: none;
+}
+
+.mobileBar {
+    display: none;
 }
 
 .progressBar {
     display: flex;
-    align-items: center;
-    justify-content: center;
+    align-items: flex-start;
+    justify-content: space-between;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
-.step {
+.stepItem {
+    position: relative;
+    flex: 1 1 0;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.5rem;
+    min-width: 0;
+}
+
+.connector {
+    position: absolute;
+    top: calc(var(--step-size) / 2);
+    left: calc(50% + var(--step-size) / 2 + 12px);
+    right: calc(-50% + var(--step-size) / 2 + 12px);
+    height: 2px;
+    transform: translateY(-50%);
+    background: var(--step-track-color);
+    border-radius: 999px;
+    overflow: hidden;
+    pointer-events: none;
+
+    &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, var(--step-primary), color-mix(in srgb, var(--step-primary) 65%, #38bdf8));
+        transform-origin: left center;
+        transform: scaleX(0);
+    }
+
+    &.connectorCompleted::after {
+        transform: scaleX(1);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .connector::after {
+        transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+}
+
+.stepButton {
     position: relative;
+    z-index: 1;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 0.375rem;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    cursor: default;
     user-select: none;
+
+    &:focus-visible {
+        outline: 3px solid var(--step-primary);
+        outline-offset: 3px;
+    }
 
     &.clickable {
         cursor: pointer;
 
         &:hover .stepCircle {
-            transform: scale(1.05);
+            border-color: var(--step-primary);
+            box-shadow: 0 8px 18px -12px color-mix(in srgb, var(--step-primary) 80%, transparent);
+            transform: translateY(-1px);
+        }
+
+        &:hover .stepLabel {
+            color: var(--step-primary);
         }
     }
 }
 
 .stepCircle {
-    width: 44px;
-    height: 44px;
+    width: var(--step-size);
+    height: var(--step-size);
     border-radius: 50%;
-    background: #e2e8f0;
-    color: #64748b;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-weight: 600;
-    font-size: 1rem;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    border: 2px solid transparent;
-    position: relative;
-    z-index: 1;
+    background: $surface-muted;
+    border: 2px solid $border-strong;
+    color: $text-muted;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
 .checkIcon {
@@ -54,113 +136,175 @@
 }
 
 .stepLabel {
-    font-size: 0.75rem;
-    color: #64748b;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--step-muted);
+    font-size: 0.8125rem;
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    transition: color 0.3s ease;
+    letter-spacing: 0.01em;
+    line-height: 1.25;
     white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: color 0.2s ease;
 }
 
-// Active state
-.step.active {
+.stepItem.active {
     .stepCircle {
-        background: var(--color-primary); // Simplify gradient to solid color or use CSS var in gradient if possible
-        // Ideally: background: linear-gradient(135deg, var(--color-primary) 0%, darken(var(--color-primary), 10%) 100%);
-        // But since we can't easily darken vars in pure CSS without color-mix (support?), let's stick to solid var or simple gradient if we accept the limitation.
-        color: white;
-        box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.1);
+        background: var(--step-primary);
+        border-color: var(--step-primary);
+        color: #fff;
+        box-shadow: 0 0 0 5px color-mix(in srgb, var(--step-primary) 16%, transparent);
     }
 
     .stepLabel {
-        color: var(--color-primary);
+        color: var(--step-text);
+        font-weight: 700;
+    }
+}
+
+.stepItem.completed {
+    .stepCircle {
+        background: var(--step-primary);
+        border-color: var(--step-primary);
+        color: #fff;
+    }
+
+    .stepLabel {
+        color: var(--step-text);
         font-weight: 600;
     }
 }
 
-// Completed state
-.step.completed {
+.stepItem.upcoming {
     .stepCircle {
-        background: var(--color-primary); // Using primary for completed too, as planned for consistency
-        color: white;
+        background: $surface;
+        border-color: $border-strong;
+        color: $text-subtle;
     }
 
     .stepLabel {
-        color: var(--color-primary);
+        color: $text-subtle;
     }
 }
 
-// Connector line
-.connector {
-    width: 80px;
-    height: 2px;
-    background: #e2e8f0;
-    margin: 0 0.5rem;
-
-    position: relative;
-    overflow: hidden;
-
-    &.showLabels {
-        margin-bottom: 1.75rem; // Align with circle center when labels are shown
-    }
-
-    &::after {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 0;
-        height: 100%;
-        background: var(--color-primary);
-        transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    &.completed::after {
-        width: 100%;
-    }
+.visuallyHidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+    clip-path: inset(50%) !important;
 }
 
-// Responsive
 @include mobile {
     .progressContainer {
+        --step-size: 36px;
         padding: 1rem;
-    }
-
-    .stepCircle {
-        width: 36px;
-        height: 36px;
-        font-size: 0.875rem;
+        border-radius: $radius-md;
     }
 
     .stepLabel {
-        font-size: 0.625rem;
+        font-size: 0.75rem;
     }
 
     .connector {
-        width: 40px;
-        margin-bottom: 1.5rem;
+        left: calc(50% + var(--step-size) / 2 + 7px);
+        right: calc(-50% + var(--step-size) / 2 + 7px);
     }
 }
 
 @include small-mobile {
+    .progressContainer {
+        --step-size: 32px;
+        padding: 0.9rem 1rem;
+    }
+
+    .mobileHeader {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.6rem;
+    }
+
+    .mobileStepCount {
+        color: var(--step-muted);
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+    }
+
+    .mobileStepLabel {
+        color: var(--step-text);
+        font-size: 0.875rem;
+        font-weight: 700;
+    }
+
+    .mobileBar {
+        display: block;
+        width: 100%;
+        height: 4px;
+        margin-bottom: 0.85rem;
+        border-radius: 999px;
+        background: var(--step-track-color);
+        overflow: hidden;
+    }
+
+    .mobileBarFill {
+        width: 100%;
+        height: 100%;
+        border-radius: 999px;
+        background: var(--step-primary);
+        transform: scaleX(var(--progress-scale, 0));
+        transform-origin: left center;
+
+        @media (prefers-reduced-motion: no-preference) {
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+    }
+
     .stepLabel {
         display: none;
     }
 
     .stepCircle {
-        width: 32px;
-        height: 32px;
         font-size: 0.75rem;
-    }
-
-    .connector {
-        width: 24px;
-        margin-bottom: 0;
     }
 
     .checkIcon {
         width: 14px;
         height: 14px;
+    }
+}
+
+@media (forced-colors: active) {
+    .progressContainer {
+        border: 1px solid CanvasText;
+    }
+
+    .stepCircle {
+        border: 2px solid ButtonText;
+        background: Canvas;
+        color: CanvasText;
+    }
+
+    .stepItem.active .stepCircle,
+    .stepItem.completed .stepCircle {
+        background: Highlight;
+        border-color: Highlight;
+        color: HighlightText;
+        box-shadow: none;
+    }
+
+    .connector {
+        background: GrayText;
+
+        &.connectorCompleted::after {
+            background: Highlight;
+        }
     }
 }

@@ -3,7 +3,7 @@
 
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/providers/AuthProvider';
 import { useToast } from '@/providers/ToastProvider';
@@ -32,6 +32,7 @@ import CheckoutPayment from '@/components/core/modules/checkout/CheckoutPayment'
 import CheckoutReview from '@/components/core/modules/checkout/CheckoutReview';
 import CheckoutSummary from '@/components/core/modules/checkout/CheckoutSummary';
 import CheckoutOnePage from '@/components/core/modules/checkout/CheckoutOnePage';
+import CheckoutLoader, { InlineSpinner } from '@/components/core/modules/checkout/CheckoutLoader';
 
 interface CheckoutContentProps {
     config?: CheckoutContentConfig | Record<string, unknown>;
@@ -45,6 +46,45 @@ const DEFAULT_ORDER_SUMMARY: OrderSummary = {
     total: 0,
 };
 
+const VISIBILITY_SYNC_THROTTLE_MS = 10_000;
+
+function computeOrderTotal(summary: Omit<OrderSummary, 'total'>, extraCharge = 0): number {
+    return Math.max(0, summary.subtotal + summary.shipping + summary.tax - summary.discount + extraCharge);
+}
+
+function computeCartSignature(items: CartItem[], subtotal: number): string {
+    const normalized = items.map((item) => {
+        const pid = typeof item.productId === 'object' ? item.productId._id : item.productId;
+        return `${pid}:${item.variantId || ''}:${item.quantity}:${item.price}`;
+    });
+    return `${subtotal}|${normalized.join(',')}`;
+}
+
+function CheckoutHeader() {
+    return (
+        <header className={styles.pageHeader}>
+            <div className={styles.headerMain}>
+                <span className={styles.eyebrow}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="3" y="11" width="18" height="11" rx="2" />
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    Secure Checkout
+                </span>
+                <h1 className={styles.pageTitle}>Complete your order</h1>
+                <p className={styles.pageSubtitle}>Review your details and finish in just a few steps.</p>
+            </div>
+            <div className={styles.secureBadge}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                </svg>
+                <span>256-bit SSL encrypted</span>
+            </div>
+        </header>
+    );
+}
+
 export default function CheckoutContent({ config: propsConfig }: CheckoutContentProps) {
     const config = (propsConfig || {}) as CheckoutContentConfig;
     const router = useRouter();
@@ -52,6 +92,11 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
     const toast = useToast();
     const { clearCart } = useCart();
     const currency = useCurrency();
+    const currencyCode = typeof currency === 'string'
+        ? currency
+        : (currency.currentCurrency?.code || 'USD');
+    const customerId = customer?._id ?? null;
+
     const getErrorMessage = (err: unknown) => {
         if (!err) return 'Unknown error';
         if (typeof err === 'string') return err;
@@ -61,6 +106,7 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
         }
         return JSON.stringify(err);
     };
+
     // Step management
     const [currentStep, setCurrentStep] = useState(1);
     const checkoutMode = config?.mode || 'stepper';
@@ -84,8 +130,9 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
     // Shipping state
     const [shippingCost, setShippingCost] = useState(0);
     const [shippingDetails, setShippingDetails] = useState<Record<string, unknown> | null>(null);
+    const [shippingLoading, setShippingLoading] = useState(false);
     const [storeConfig, setStoreConfig] = useState<Record<string, unknown> | null>(null);
-    const [restrictedItems, setRestrictedItems] = useState<string[]>([]); // Track restricted items
+    const [restrictedItems, setRestrictedItems] = useState<string[]>([]);
 
     // Payment state
     const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
@@ -94,6 +141,7 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
 
     // Tax state
     const [taxBreakdown, setTaxBreakdown] = useState<TaxBreakdown[]>([]);
+    const [taxLoading, setTaxLoading] = useState(false);
 
     // Coupon state
     const [couponCode, setCouponCode] = useState('');
@@ -107,7 +155,22 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
     const [customerNote, setCustomerNote] = useState('');
     const [saveAddress, setSaveAddress] = useState(true);
 
-    // Initialize checkout
+    // Refs to prevent redundant full-page reloads & stale closure loops
+    const hasInitializedRef = useRef(false);
+    const lastCustomerIdRef = useRef<string | null | undefined>(undefined);
+    const lastSyncAtRef = useRef<number>(0);
+    const cartSignatureRef = useRef<string>('');
+    const selectedPaymentRef = useRef<PaymentMethod | null>(null);
+    const lastPaymentCountryRef = useRef<string | undefined>(undefined);
+    const stepPanelRef = useRef<HTMLDivElement>(null);
+    const progressRef = useRef<HTMLDivElement>(null);
+    const lastProgressStepRef = useRef(currentStep);
+
+    useEffect(() => {
+        selectedPaymentRef.current = selectedPayment;
+    }, [selectedPayment]);
+
+    // Initialize checkout once when auth settles or customer identity changes
     const initializeCheckout = useCallback(async () => {
         try {
             setLoading(true);
@@ -119,17 +182,23 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
                 return;
             }
 
-            setCartItems(validation.cart?.items || []);
+            const items = validation.cart?.items || [];
+            const subtotal = validation.cart?.subtotal || 0;
+            cartSignatureRef.current = computeCartSignature(items, subtotal);
+            lastSyncAtRef.current = Date.now();
+
+            setShowEmptyState(false);
+            setCartItems(items);
             setStoreConfig(validation.storeConfig || {});
             setOrderSummary({
-                subtotal: validation.cart?.subtotal || 0,
+                subtotal,
                 shipping: 0,
                 tax: 0,
                 discount: 0,
-                total: validation.cart?.subtotal || 0,
+                total: subtotal,
             });
 
-            if (customer) {
+            if (customerId) {
                 try {
                     const { addresses } = await checkoutService.getAddresses();
                     setSavedAddresses(addresses || []);
@@ -143,138 +212,258 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
                 }
             }
 
+            hasInitializedRef.current = true;
             setLoading(false);
         } catch (error: unknown) {
             console.error('Failed to initialize checkout:', getErrorMessage(error));
             setShowEmptyState(true);
             setLoading(false);
         }
-    }, [customer]);
+    }, [customerId]);
 
     useEffect(() => {
-        if (!authLoading) {
+        if (authLoading) return;
+
+        if (!hasInitializedRef.current || lastCustomerIdRef.current !== customerId) {
+            lastCustomerIdRef.current = customerId;
             initializeCheckout();
         }
-    }, [authLoading, initializeCheckout]);
+    }, [authLoading, customerId, initializeCheckout]);
 
-    // Handle multi-tab sync (refresh when tab is focused)
+    // Silent background cart sync when returning to tab (never shows full-page loader or resets user progress)
     useEffect(() => {
-        const handleFocus = () => {
-            if (!authLoading) {
-                initializeCheckout();
+        const handleVisibilityChange = async () => {
+            if (
+                document.visibilityState !== 'visible' ||
+                authLoading ||
+                !hasInitializedRef.current ||
+                submitting
+            ) {
+                return;
+            }
+
+            const now = Date.now();
+            if (now - lastSyncAtRef.current < VISIBILITY_SYNC_THROTTLE_MS) {
+                return;
+            }
+            lastSyncAtRef.current = now;
+
+            try {
+                const validation = await checkoutService.validateCheckout();
+
+                if (!validation || !validation.valid) {
+                    setShowEmptyState(true);
+                    return;
+                }
+
+                const items = validation.cart?.items || [];
+                const subtotal = validation.cart?.subtotal || 0;
+                const nextSignature = computeCartSignature(items, subtotal);
+
+                if (nextSignature !== cartSignatureRef.current) {
+                    cartSignatureRef.current = nextSignature;
+                    setCartItems(items);
+                    setStoreConfig(validation.storeConfig || {});
+                    const extraCharge = selectedPaymentRef.current?.extraCharge || 0;
+                    setOrderSummary((prev) => ({
+                        ...prev,
+                        subtotal,
+                        total: computeOrderTotal(
+                            { ...prev, subtotal },
+                            extraCharge
+                        ),
+                    }));
+                }
+            } catch (error: unknown) {
+                console.error('Background checkout sync failed:', getErrorMessage(error));
             }
         };
 
-        window.addEventListener('focus', handleFocus);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
         return () => {
-            window.removeEventListener('focus', handleFocus);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
-    }, [authLoading, initializeCheckout]);
+    }, [authLoading, submitting]);
 
-    // Load shipping when address changes
+    // Load shipping when address, store config, or cart items change
     useEffect(() => {
+        let cancelled = false;
+
         const loadShipping = async () => {
-            if (!shippingAddress || !Boolean((storeConfig as any)?.shippingEnabled) || !cartItems.length) return;
+            if (!shippingAddress || !Boolean((storeConfig as any)?.shippingEnabled) || !cartItems.length) {
+                setShippingLoading(false);
+                return;
+            }
             try {
+                setShippingLoading(true);
                 const result = await checkoutService.getShippingMethods(shippingAddress, cartItems);
+                if (cancelled) return;
 
                 if (result.success === false && result.restrictedItems) {
                     setRestrictedItems(result.restrictedItems);
                     setShippingCost(0);
                     setShippingDetails(null);
                 } else {
-                    setRestrictedItems([]); // Clear restrictions
+                    setRestrictedItems([]);
                     setShippingCost(result.shippingCost);
-                    // Set shipping details
                     setShippingDetails({
                         name: result.name || 'Standard Shipping',
                         description: result.description,
                         cost: result.shippingCost,
                         estimatedDays: (result as any).estimatedDays
                     });
+                    const extraCharge = selectedPaymentRef.current?.extraCharge || 0;
                     setOrderSummary(prev => ({
                         ...prev,
                         shipping: result.shippingCost,
-                        total: prev.subtotal + result.shippingCost + prev.tax - prev.discount,
+                        total: computeOrderTotal(
+                            { ...prev, shipping: result.shippingCost },
+                            extraCharge
+                        ),
                     }));
                 }
             } catch (error: unknown) {
+                if (cancelled) return;
                 const msg = getErrorMessage(error);
                 console.error('Failed to calculate shipping:', msg);
+                setShippingDetails(null);
                 toast.error(msg || 'Failed to calculate shipping');
+            } finally {
+                if (!cancelled) setShippingLoading(false);
             }
         };
+
         loadShipping();
-    }, [shippingAddress, storeConfig, cartItems]);
+        return () => {
+            cancelled = true;
+        };
+    }, [shippingAddress, storeConfig, cartItems, toast]);
 
     // Load tax
     useEffect(() => {
+        let cancelled = false;
+
         const loadTax = async () => {
-            if (!shippingAddress) return;
+            if (!shippingAddress) {
+                setTaxLoading(false);
+                return;
+            }
             try {
+                setTaxLoading(true);
                 const taxData = await checkoutService.calculateTax(shippingAddress, shippingCost);
+                if (cancelled) return;
+
                 setTaxBreakdown(taxData.taxBreakdown);
+                const extraCharge = selectedPaymentRef.current?.extraCharge || 0;
                 setOrderSummary(prev => ({
                     ...prev,
                     tax: taxData.totalTax,
-                    total: prev.subtotal + prev.shipping + taxData.totalTax - prev.discount,
+                    total: computeOrderTotal(
+                        { ...prev, tax: taxData.totalTax },
+                        extraCharge
+                    ),
                 }));
-                } catch (error: unknown) {
+            } catch (error: unknown) {
+                if (!cancelled) {
                     console.error('Failed to calculate tax:', getErrorMessage(error));
+                }
+            } finally {
+                if (!cancelled) setTaxLoading(false);
             }
         };
+
         loadTax();
+        return () => {
+            cancelled = true;
+        };
     }, [shippingAddress, shippingCost, cartItems]);
 
-    // Recalculate tax when page comes back into focus
-    useEffect(() => {
-        const handleVisibilityChange = async () => {
-            if (document.visibilityState === 'visible' && shippingAddress) {
-                try {
-                    const taxData = await checkoutService.calculateTax(shippingAddress, shippingCost);
-                    setTaxBreakdown(taxData.taxBreakdown);
-                    setOrderSummary(prev => ({
-                        ...prev,
-                        tax: taxData.totalTax,
-                        total: prev.subtotal + prev.shipping + taxData.totalTax - prev.discount,
-                    }));
-                } catch (error: unknown) {
-                    console.error('Failed to recalculate tax on page focus:', getErrorMessage(error));
-                }
-            }
-        };
+    // Load payment methods (without depending on selectedPayment or total extraCharge to avoid re-fetch loops)
+    const payableSubtotal = Math.max(
+        0,
+        orderSummary.subtotal + orderSummary.shipping + orderSummary.tax - orderSummary.discount
+    );
+    const shippingCountry = shippingAddress?.country;
 
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-    }, [shippingAddress, shippingCost]);
-
-    // Load payment methods
     useEffect(() => {
+        if (!shippingCountry) return;
+        if (currentStep < 3 && checkoutMode !== 'one-page') return;
+
+        let cancelled = false;
+
         const loadPayments = async () => {
-            if (!shippingAddress) return;
+            const countryChanged = lastPaymentCountryRef.current !== shippingCountry;
+            const shouldShowLoader = countryChanged || paymentMethods.length === 0;
+            lastPaymentCountryRef.current = shippingCountry;
+
             try {
-                setPaymentsLoading(true);
+                if (shouldShowLoader) {
+                    setPaymentsLoading(true);
+                }
                 const { methods } = await checkoutService.getPaymentMethods(
-                    shippingAddress.country,
-                    orderSummary.total,
-                    typeof currency === 'string' ? currency : (currency.currentCurrency?.code || 'USD')
+                    shippingCountry,
+                    payableSubtotal,
+                    currencyCode
                 );
+                if (cancelled) return;
+
                 setPaymentMethods(methods);
-                if (methods.length > 0 && !selectedPayment) {
+                const currentSelected = selectedPaymentRef.current;
+                const stillAvailable = currentSelected
+                    ? methods.find((m) => m.id === currentSelected.id)
+                    : undefined;
+
+                if (stillAvailable) {
+                    setSelectedPayment(stillAvailable);
+                } else if (methods.length > 0) {
                     setSelectedPayment(methods[0]);
                 }
             } catch (error) {
-                console.error('Failed to load payment methods:', error);
+                if (!cancelled) {
+                    console.error('Failed to load payment methods:', error);
+                }
             } finally {
-                setPaymentsLoading(false);
+                if (!cancelled) {
+                    setPaymentsLoading(false);
+                }
             }
         };
-        if (currentStep >= 3 || checkoutMode === 'one-page') loadPayments();
-    }, [shippingAddress, currentStep, orderSummary.total, currency, selectedPayment, checkoutMode]);
+
+        loadPayments();
+        return () => {
+            cancelled = true;
+        };
+    }, [shippingCountry, currentStep, payableSubtotal, currencyCode, checkoutMode, paymentMethods.length]);
+
+    const focusStepPanel = useCallback(() => {
+        requestAnimationFrame(() => {
+            // Keep keyboard focus without triggering a competing scroll
+            stepPanelRef.current?.focus({ preventScroll: true });
+        });
+    }, []);
+
+    // Whenever the active step changes, bring the progress bar back into view so
+    // the customer can immediately see where they are and the next form.
+    useEffect(() => {
+        if (!progressRef.current) return;
+        if (lastProgressStepRef.current === currentStep) return;
+        lastProgressStepRef.current = currentStep;
+
+        const prefersReducedMotion = typeof window !== 'undefined'
+            && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+        progressRef.current.scrollIntoView({
+            behavior: prefersReducedMotion ? 'auto' : 'smooth',
+            block: 'start',
+        });
+    }, [currentStep]);
 
     // Step navigation
     const canProceedToStep = useCallback((step: number): boolean => {
-        // Block progress if there are restricted items
+        // Always allow returning to Step 1 so customers can fix restricted addresses
+        if (step === 1) return true;
+
+        // Block progress beyond Step 1 if there are restricted items
         if (restrictedItems.length > 0) return false;
 
         switch (step) {
@@ -288,20 +477,25 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
     const handleNextStep = useCallback(() => {
         if (canProceedToStep(currentStep + 1)) {
             setCurrentStep(currentStep + 1);
+            focusStepPanel();
         } else {
             toast.error('Please complete the current step');
         }
-    }, [currentStep, canProceedToStep, toast]);
+    }, [currentStep, canProceedToStep, toast, focusStepPanel]);
 
     const handlePreviousStep = useCallback(() => {
-        if (currentStep > 1) setCurrentStep(currentStep - 1);
-    }, [currentStep]);
+        if (currentStep > 1) {
+            setCurrentStep(currentStep - 1);
+            focusStepPanel();
+        }
+    }, [currentStep, focusStepPanel]);
 
     const goToStep = useCallback((step: number) => {
         if (step >= 1 && step <= 4 && canProceedToStep(step)) {
             setCurrentStep(step);
+            focusStepPanel();
         }
-    }, [canProceedToStep]);
+    }, [canProceedToStep, focusStepPanel]);
 
     // Address handlers
     const handleAddressSelect = useCallback((addressId: string) => {
@@ -337,8 +531,6 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
     }, [savedAddresses]);
 
     const handleBillingAddressSubmit = useCallback(async (address: Omit<Address, '_id'>) => {
-        // For guest, just set it locally. For logged in, maybe save it?
-        // Logic similar to shipping address but setting billingAddress
         setBillingAddress(address as Address);
     }, []);
 
@@ -348,7 +540,7 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
         const extraCharge = method.extraCharge || 0;
         setOrderSummary(prev => ({
             ...prev,
-            total: prev.subtotal + prev.shipping + prev.tax - prev.discount + extraCharge,
+            total: computeOrderTotal(prev, extraCharge),
         }));
     }, []);
 
@@ -362,10 +554,14 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
             setCouponLoading(true);
             const result = await checkoutService.applyCoupon(couponCode.trim());
             setAppliedCoupon(result.coupon);
+            const extraCharge = selectedPaymentRef.current?.extraCharge || 0;
             setOrderSummary(prev => ({
                 ...prev,
                 discount: result.coupon.discountAmount,
-                total: prev.subtotal + prev.shipping + prev.tax - result.coupon.discountAmount,
+                total: computeOrderTotal(
+                    { ...prev, discount: result.coupon.discountAmount },
+                    extraCharge
+                ),
             }));
             toast.success('Coupon applied');
             setCouponCode('');
@@ -380,10 +576,11 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
         try {
             await checkoutService.removeCoupon();
             setAppliedCoupon(null);
+            const extraCharge = selectedPaymentRef.current?.extraCharge || 0;
             setOrderSummary(prev => ({
                 ...prev,
                 discount: 0,
-                total: prev.subtotal + prev.shipping + prev.tax,
+                total: computeOrderTotal({ ...prev, discount: 0 }, extraCharge),
             }));
             toast.success('Coupon removed');
         } catch (error) {
@@ -415,7 +612,7 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
                 shippingAddress,
                 billingAddress: (sameAsShipping ? shippingAddress : billingAddress) as Address,
                 paymentMethod: selectedPayment.id,
-                currency: typeof currency === 'string' ? currency : (currency.currentCurrency?.code || 'USD'),
+                currency: currencyCode,
                 customerNote,
                 guestEmail: !customer ? guestEmail : undefined,
                 saveAddress: customer ? saveAddress : false,
@@ -439,10 +636,10 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
         } catch (error: unknown) {
             console.error('Order creation error:', getErrorMessage(error));
             toast.error(getErrorMessage(error) || 'Failed to create order');
-        } finally {
+            // Only release the blocking overlay if we are not navigating away.
             setSubmitting(false);
         }
-    }, [shippingAddress, billingAddress, sameAsShipping, selectedPayment, customer, guestEmail, currency, customerNote, saveAddress, router, toast, clearCart, restrictedItems, storeConfig, shippingDetails]);
+    }, [shippingAddress, billingAddress, sameAsShipping, selectedPayment, customer, guestEmail, currencyCode, customerNote, saveAddress, router, toast, clearCart, restrictedItems, storeConfig, shippingDetails]);
 
     // Empty state
     if (showEmptyState) {
@@ -464,7 +661,7 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
         config,
         currentStep, checkoutMode, loading, submitting, cartItems, customer, isLoggedIn: !!customer, guestEmail,
         savedAddresses, shippingAddress, billingAddress, selectedAddressId, sameAsShipping,
-        shippingCost, shippingDetails, paymentMethods, selectedPayment, paymentsLoading, taxBreakdown, couponCode, appliedCoupon,
+        shippingCost, shippingDetails, shippingLoading, taxLoading, paymentMethods, selectedPayment, paymentsLoading, taxBreakdown, couponCode, appliedCoupon,
         couponLoading, orderSummary, customerNote, saveAddress, storeConfig, restrictedItems,
         handleNextStep, handlePreviousStep, goToStep, canProceedToStep, handleAddressSelect,
         handleAddressSubmit, handleBillingAddressSelect, handleBillingAddressSubmit,
@@ -477,19 +674,27 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
         return (
             <CheckoutContext.Provider value={contextValue}>
                 <div className={styles.checkoutContainer}>
+                    <CheckoutHeader />
                     <div className={styles.checkoutBody}>
                         <div className={styles.mainContent}>
                             {restrictedItems.length > 0 && (
-                                <div className={styles.shippingModule}>
-                                    <div className={styles.errorContainer} style={{ padding: '15px', backgroundColor: '#fff5f5', border: '1px solid #fed7d7', borderRadius: '4px', color: '#c53030', marginBottom: '20px' }}>
-                                        <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '10px' }}>Shipping Restrictions</h3>
-                                        <p style={{ marginBottom: '10px' }}>{`The following item${restrictedItems.length > 1 ? 's' : ''} cannot be shipped to your selected location`}:</p>
-                                        <ul style={{ paddingLeft: '20px', listStyleType: 'disc' }}>
+                                <div className={styles.restrictionBanner}>
+                                    <div className={styles.restrictionIcon}>
+                                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                                            <line x1="12" y1="9" x2="12" y2="13" />
+                                            <line x1="12" y1="17" x2="12.01" y2="17" />
+                                        </svg>
+                                    </div>
+                                    <div>
+                                        <h3>Shipping restrictions</h3>
+                                        <p>{`The following item${restrictedItems.length > 1 ? 's' : ''} cannot be shipped to your selected location:`}</p>
+                                        <ul>
                                             {restrictedItems.map((item, index) => (
-                                                <li key={index} style={{ marginBottom: '4px' }}>{item}</li>
+                                                <li key={index}>{item}</li>
                                             ))}
                                         </ul>
-                                        <p style={{ marginTop: '10px', fontSize: '14px' }}>Please remove these items or select a different shipping address.</p>
+                                        <p>Please remove these items or choose a different shipping address.</p>
                                     </div>
                                 </div>
                             )}
@@ -514,6 +719,11 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
                         </aside>
                     </div>
                 </div>
+                <CheckoutLoader
+                    open={submitting}
+                    title="Placing your order"
+                    message="Please keep this window open. You'll be redirected to the secure payment step."
+                />
             </CheckoutContext.Provider>
         );
     }
@@ -522,31 +732,43 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
     return (
         <CheckoutContext.Provider value={contextValue}>
             <div className={styles.checkoutContainer}>
-                <CheckoutProgress
-                    config={config.progress}
-                    currentStep={currentStep}
-                    onStepClick={goToStep}
-                    canGoToStep={canProceedToStep}
-                />
+                <CheckoutHeader />
+                <div ref={progressRef} className={styles.progressWrap}>
+                    <CheckoutProgress
+                        config={config.progress}
+                        currentStep={currentStep}
+                        onStepClick={goToStep}
+                        canGoToStep={canProceedToStep}
+                    />
+                </div>
 
                 <div className={styles.checkoutBody}>
                     <main className={styles.mainContent}>
-                        {currentStep === 1 && <CheckoutAddress />}
-                        {currentStep === 2 && <CheckoutShipping />}
-                        {currentStep === 3 && <CheckoutPayment />}
-                        {currentStep === 4 && <CheckoutReview />}
+                        <div ref={stepPanelRef} tabIndex={-1} className={styles.stepPanel}>
+                            {currentStep === 1 && <CheckoutAddress />}
+                            {currentStep === 2 && <CheckoutShipping />}
+                            {currentStep === 3 && <CheckoutPayment />}
+                            {currentStep === 4 && <CheckoutReview />}
+                        </div>
 
                         {restrictedItems.length > 0 && (
-                            <div className={styles.shippingModule}>
-                                <div className={styles.errorContainer} style={{ marginTop: '20px', padding: '15px', backgroundColor: '#fff5f5', border: '1px solid #fed7d7', borderRadius: '4px', color: '#c53030' }}>
-                                    <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '10px' }}>Shipping Restrictions</h3>
-                                    <p style={{ marginBottom: '10px' }}>{`The following item${restrictedItems.length > 1 ? 's' : ''} cannot be shipped to your selected location`}:</p>
-                                    <ul style={{ paddingLeft: '20px', listStyleType: 'disc' }}>
+                            <div className={styles.restrictionBanner}>
+                                <div className={styles.restrictionIcon}>
+                                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                                        <line x1="12" y1="9" x2="12" y2="13" />
+                                        <line x1="12" y1="17" x2="12.01" y2="17" />
+                                    </svg>
+                                </div>
+                                <div>
+                                    <h3>Shipping restrictions</h3>
+                                    <p>{`The following item${restrictedItems.length > 1 ? 's' : ''} cannot be shipped to your selected location:`}</p>
+                                    <ul>
                                         {restrictedItems.map((item, index) => (
-                                            <li key={index} style={{ marginBottom: '4px' }}>{item}</li>
+                                            <li key={index}>{item}</li>
                                         ))}
                                     </ul>
-                                    <p style={{ marginTop: '10px', fontSize: '14px' }}>Please remove these items or select a different shipping address.</p>
+                                    <p>Please remove these items or choose a different shipping address.</p>
                                 </div>
                             </div>
                         )}
@@ -554,6 +776,7 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
                         <div className={styles.stepActions}>
                             {currentStep > 1 && (
                                 <button
+                                    type="button"
                                     className={styles.backButton}
                                     onClick={handlePreviousStep}
                                 >
@@ -561,10 +784,10 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
                                 </button>
                             )}
 
-
                             {currentStep < 4 ? (
                                 (currentStep !== 1 || shippingAddress) ? (
                                     <button
+                                        type="button"
                                         className={styles.nextButton}
                                         onClick={handleNextStep}
                                         disabled={!canProceedToStep(currentStep + 1)}
@@ -574,11 +797,19 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
                                 ) : null
                             ) : (
                                 <button
+                                    type="button"
                                     className={styles.placeOrderButton}
                                     onClick={handlePlaceOrder}
                                     disabled={submitting || restrictedItems.length > 0 || (Boolean((storeConfig as any)?.shippingEnabled) && !shippingDetails)}
                                 >
-                                    {submitting ? 'Placing Order...' : 'Place Order'}
+                                    {submitting ? (
+                                        <>
+                                            <InlineSpinner />
+                                            Placing order…
+                                        </>
+                                    ) : (
+                                        'Place Order'
+                                    )}
                                 </button>
                             )}
                         </div>
@@ -589,6 +820,11 @@ export default function CheckoutContent({ config: propsConfig }: CheckoutContent
                     </aside>
                 </div>
             </div>
+            <CheckoutLoader
+                open={submitting}
+                title="Placing your order"
+                message="Please keep this window open. You'll be redirected to the secure payment step."
+            />
         </CheckoutContext.Provider>
     );
 }

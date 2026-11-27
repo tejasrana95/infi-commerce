@@ -90,6 +90,8 @@ export interface CheckoutContextType {
     sameAsShipping: boolean;
     shippingCost: number;
     shippingDetails: any | null; // Added shipping details
+    shippingLoading: boolean;
+    taxLoading: boolean;
     storeConfig: any; // Add storeConfig for shipping/modules
     paymentMethods: PaymentMethod[];
     selectedPayment: PaymentMethod | null;

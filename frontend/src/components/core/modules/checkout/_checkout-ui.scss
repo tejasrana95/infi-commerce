@@ -1,0 +1,174 @@
+// Shared design primitives for the checkout experience.
+// Consumed by every checkout module so the revamp stays visually consistent.
+
+$radius-xl: 22px;
+$radius-lg: 16px;
+$radius-md: 12px;
+$radius-sm: 10px;
+
+$surface: #ffffff;
+$surface-muted: #f7f8fc;
+$surface-subtle: #f1f3f9;
+$border: #e6e9f0;
+$border-strong: #d4dae6;
+$text: #0f172a;
+$text-muted: #64748b;
+$text-subtle: #94a3b8;
+$success: #059669;
+$success-bg: #ecfdf5;
+$danger: #dc2626;
+$danger-bg: #fef2f2;
+
+@mixin card($padding: 1.5rem) {
+    background: $surface;
+    border: 1px solid $border;
+    border-radius: $radius-lg;
+    padding: $padding;
+}
+
+@mixin focus-ring($color: var(--color-primary, #2563eb)) {
+    outline: none;
+    border-color: $color;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #{$color} 18%, transparent);
+}
+
+@mixin primary-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 48px;
+    padding: 0 1.6rem;
+    border: none;
+    border-radius: $radius-md;
+    background: var(--color-primary, #2563eb);
+    color: #fff;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+
+    &:hover:not(:disabled) {
+        filter: brightness(1.06);
+        transform: translateY(-1px);
+        box-shadow: 0 12px 22px -12px color-mix(in srgb, var(--color-primary, #2563eb) 70%, transparent);
+    }
+
+    &:active:not(:disabled) {
+        transform: translateY(0);
+    }
+
+    &:focus-visible {
+        outline: 3px solid color-mix(in srgb, var(--color-primary, #2563eb) 45%, transparent);
+        outline-offset: 2px;
+    }
+
+    &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+        transform: none;
+        box-shadow: none;
+    }
+}
+
+@mixin ghost-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 48px;
+    padding: 0 1.4rem;
+    border: 1px solid $border-strong;
+    border-radius: $radius-md;
+    background: $surface;
+    color: $text;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease;
+
+    &:hover:not(:disabled) {
+        background: $surface-muted;
+        border-color: var(--color-primary, #2563eb);
+    }
+
+    &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+}
+
+@mixin input-base {
+    width: 100%;
+    min-height: 48px;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid $border-strong;
+    border-radius: $radius-sm;
+    background: $surface;
+    color: $text;
+    font-size: 0.9375rem;
+    font-family: inherit;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+
+    &::placeholder {
+        color: $text-subtle;
+    }
+
+    &:focus {
+        @include focus-ring;
+    }
+}
+
+@mixin section-title {
+    margin: 0 0 1.25rem;
+    font-family: var(--font-heading, var(--font-body));
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: $text;
+}
+
+@mixin spinner($size: 16px, $thickness: 2px) {
+    display: inline-block;
+    width: $size;
+    height: $size;
+    border-radius: 50%;
+    border: $thickness solid rgba(255, 255, 255, 0.4);
+    border-top-color: currentColor;
+    animation: checkoutSpin 0.7s linear infinite;
+}
+
+@keyframes checkoutSpin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes checkoutFadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@mixin skeleton {
+    background: linear-gradient(90deg, #eef1f7 25%, #e2e7f0 50%, #eef1f7 75%);
+    background-size: 400px 100%;
+    animation: checkoutShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes checkoutShimmer {
+    0% {
+        background-position: -200px 0;
+    }
+
+    100% {
+        background-position: 200px 0;
+    }
+}

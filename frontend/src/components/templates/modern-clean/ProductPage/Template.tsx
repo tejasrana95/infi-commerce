@@ -412,16 +412,6 @@ export default function ModernCleanProductPageTemplate({
                     breadcrumbs.push({ label: product.name });
 
                     const truncate = (s: string, n = 60) => (s && s.length > n) ? s.substring(0, n - 1).trim() + '\u2026' : s;
-
-                    const itemStyle = {
-                        display: 'inline-block',
-                        maxWidth: '360px',
-                        verticalAlign: 'middle',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
-                    };
-
                     return (
                         <nav aria-label="Breadcrumb">
                             <ol itemScope itemType="https://schema.org/BreadcrumbList" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
@@ -435,10 +425,10 @@ export default function ModernCleanProductPageTemplate({
                                     >
                                         {bc.href ? (
                                             <Link href={bc.href} itemProp="item">
-                                                <span itemProp="name" style={itemStyle}>{truncate(bc.label)}</span>
+                                                <span itemProp="name" className={styles.breadcrumbItem}>{truncate(bc.label)}</span>
                                             </Link>
                                         ) : (
-                                            <span aria-current="page" itemProp="name" style={itemStyle}>{truncate(bc.label)}</span>
+                                            <span aria-current="page" itemProp="name" className={styles.breadcrumbItem}>{truncate(bc.label)}</span>
                                         )}
                                         <meta itemProp="position" content={(idx + 1).toString()} />
                                         {idx < breadcrumbs.length - 1 && (
@@ -630,7 +620,7 @@ export default function ModernCleanProductPageTemplate({
                         data-currency={typeof currency === 'object' ? currency.code : currency}
                         data-quantity={quantity}
                     >
-                         <DynamicIcon name='MdShoppingCartCheckout' size={18} /> Buy Now
+                        <DynamicIcon name='MdShoppingCartCheckout' size={18} /> Buy Now
                     </button>
                     {customButtonEnabled && (
                         <button

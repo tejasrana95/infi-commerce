@@ -174,72 +174,7 @@ const AddressForm = ({
                     onChange={handleInputChange}
                 />
             </div>
-
             <div className={styles.formRow}>
-                <div className={styles.formGroup}>
-                    <label>City</label>
-                    {availableCities.length > 0 ? (
-                        <select
-                            name="city"
-                            value={formData.city}
-                            onChange={handleInputChange} // Just update value, no cascade
-                            className={styles.select}
-                            required
-                        >
-                            <option value="">Select City</option>
-                            {availableCities.map((city: any) => (
-                                <option key={city._id} value={city.name}>
-                                    {city.name}
-                                </option>
-                            ))}
-                        </select>
-                    ) : (
-                        <input
-                            name="city"
-                            value={formData.city}
-                            onChange={handleInputChange}
-                            required
-                        />
-                    )}
-                </div>
-                <div className={styles.formGroup}>
-                    <label>State/Province</label>
-                    {availableStates.length > 0 ? (
-                        <select
-                            name="state"
-                            value={formData.state}
-                            onChange={handleStateChange}
-                            className={styles.select}
-                            required
-                        >
-                            <option value="">Select State</option>
-                            {availableStates.map((state: any) => (
-                                <option key={state._id} value={state.name}>
-                                    {state.name}
-                                </option>
-                            ))}
-                        </select>
-                    ) : (
-                        <input
-                            name="state"
-                            value={formData.state}
-                            onChange={handleInputChange}
-                            required
-                        />
-                    )}
-                </div>
-            </div>
-
-            <div className={styles.formRow}>
-                <div className={styles.formGroup}>
-                    <label>Postal Code</label>
-                    <input
-                        name="postalCode"
-                        value={formData.postalCode}
-                        onChange={handleInputChange}
-                        required
-                    />
-                </div>
                 <div className={styles.formGroup}>
                     <label>Country</label>
                     <select
@@ -278,6 +213,72 @@ const AddressForm = ({
                             </option>
                         ))}
                     </select>
+                </div>
+                <div className={styles.formGroup}>
+                    <label>State/Province</label>
+                    {availableStates.length > 0 ? (
+                        <select
+                            name="state"
+                            value={formData.state}
+                            onChange={handleStateChange}
+                            className={styles.select}
+                            required
+                        >
+                            <option value="">Select State</option>
+                            {availableStates.map((state: any) => (
+                                <option key={state._id} value={state.name}>
+                                    {state.name}
+                                </option>
+                            ))}
+                        </select>
+                    ) : (
+                        <input
+                            name="state"
+                            value={formData.state}
+                            onChange={handleInputChange}
+                            required
+                        />
+                    )}
+                </div>
+
+
+            </div>
+
+            <div className={styles.formRow}>
+                <div className={styles.formGroup}>
+                    <label>City</label>
+                    {availableCities.length > 0 ? (
+                        <select
+                            name="city"
+                            value={formData.city}
+                            onChange={handleInputChange} // Just update value, no cascade
+                            className={styles.select}
+                            required
+                        >
+                            <option value="">Select City</option>
+                            {availableCities.map((city: any) => (
+                                <option key={city._id} value={city.name}>
+                                    {city.name}
+                                </option>
+                            ))}
+                        </select>
+                    ) : (
+                        <input
+                            name="city"
+                            value={formData.city}
+                            onChange={handleInputChange}
+                            required
+                        />
+                    )}
+                </div>
+                <div className={styles.formGroup}>
+                    <label>Postal Code</label>
+                    <input
+                        name="postalCode"
+                        value={formData.postalCode}
+                        onChange={handleInputChange}
+                        required
+                    />
                 </div>
             </div>
 
@@ -425,7 +426,7 @@ const SelectedAddressDisplay = ({ address, onChange }: { address: Address, onCha
         <div className={styles.selectedHeader}>
             <h4>Delivering to:</h4>
             {onChange && (
-                <button onClick={onChange} className={styles.changeBtn}>Change</button>
+                <button type="button" onClick={onChange} className={styles.changeBtn}>Change</button>
             )}
         </div>
         <div className={styles.selectedBody}>
@@ -612,7 +613,7 @@ export default function CheckoutAddress({ config: propsConfig }: CheckoutAddress
                         <div className={styles.selectedAddress}>
                             <div className={styles.selectedHeader}>
                                 <h4>Billing To:</h4>
-                                <button onClick={() => setShowBillingForm(true)} className={styles.changeBtn}>Change</button>
+                                <button type="button" onClick={() => setShowBillingForm(true)} className={styles.changeBtn}>Change</button>
                             </div>
                             <div className={styles.selectedBody}>
                                 <strong>{billingAddress.firstName} {billingAddress.lastName}</strong>

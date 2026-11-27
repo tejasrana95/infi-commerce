@@ -137,6 +137,10 @@
 
 .payButton {
     width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
     padding: 1rem 2rem;
     font-size: 1rem;
     font-weight: 600;
@@ -156,6 +160,11 @@
         background: #ccc;
         cursor: not-allowed;
     }
+}
+
+.buttonSpinner {
+    border-color: rgba(255, 255, 255, 0.35);
+    border-top-color: currentColor;
 }
 
 .cancelLink {

@@ -9,7 +9,8 @@ import styles from './page.module.scss';
 import { apiClient } from '@/services/api-client';
 import { useCurrency } from '@/hooks/useCurrency';
 import Image from 'next/image';
-import { Box, Mail, Truck } from 'lucide-react';
+import { Box, CreditCard, Mail, Truck } from 'lucide-react';
+import CheckoutLoader, { InlineSpinner } from '@/components/core/modules/checkout/CheckoutLoader';
 
 interface OrderDetails {
     _id: string;
@@ -53,6 +54,67 @@ interface OrderDetails {
     guestEmail?: string;
 }
 
+type OrderStatusView = 'success' | 'pending' | 'failed' | 'cancelled' | 'refunded';
+
+// Derive a single visual state from both the order status and payment status so
+// the header reflects reality (e.g. a pending order must not look "confirmed").
+function getOrderStatusView(order: OrderDetails): OrderStatusView {
+    const status = (order.status || '').toLowerCase();
+    const payment = (order.paymentStatus || '').toLowerCase();
+    const method = (order.paymentMethod || '').toLowerCase();
+
+    if (status === 'cancelled' || status === 'canceled') return 'cancelled';
+    if (status === 'refunded' || status === 'returned') return 'refunded';
+    if (payment === 'failed') return 'failed';
+    // Cash on delivery orders don't require an online payment, so they are
+    // considered confirmed rather than pending payment.
+    if (['cod', 'cash', 'cash_on_delivery', 'cashondelivery'].includes(method)) return 'success';
+    if (payment === 'pending' || status === 'pending') return 'pending';
+    return 'success';
+}
+
+function OrderStatusIcon({ view }: { view: OrderStatusView }) {
+    switch (view) {
+        case 'pending':
+            return (
+                <svg viewBox="0 0 52 52" fill="none" aria-hidden="true">
+                    <circle cx="26" cy="26" r="25" stroke="currentColor" strokeWidth="2" />
+                    <path d="M26 14v13l8 4.5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+            );
+        case 'failed':
+            return (
+                <svg viewBox="0 0 52 52" fill="none" aria-hidden="true">
+                    <circle cx="26" cy="26" r="25" stroke="currentColor" strokeWidth="2" />
+                    <path d="M26 14v15" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
+                    <circle cx="26" cy="36.5" r="1.9" fill="currentColor" />
+                </svg>
+            );
+        case 'cancelled':
+            return (
+                <svg viewBox="0 0 52 52" fill="none" aria-hidden="true">
+                    <circle cx="26" cy="26" r="25" stroke="currentColor" strokeWidth="2" />
+                    <path d="M17.5 17.5l17 17M34.5 17.5l-17 17" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                </svg>
+            );
+        case 'refunded':
+            return (
+                <svg viewBox="0 0 52 52" fill="none" aria-hidden="true">
+                    <circle cx="26" cy="26" r="25" stroke="currentColor" strokeWidth="2" />
+                    <path d="M33.5 20a10 10 0 1 0 2 8" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+                    <path d="M34 13v7.5h-7.5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+            );
+        default:
+            return (
+                <svg viewBox="0 0 52 52" fill="none" aria-hidden="true">
+                    <circle cx="26" cy="26" r="25" stroke="currentColor" strokeWidth="2" />
+                    <path d="M14.1 27.2l7.1 7.2 16.7-16.8" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+            );
+    }
+}
+
 export default function OrderConfirmationPage() {
     const params = useParams();
     const searchParams = useSearchParams();
@@ -65,6 +127,7 @@ export default function OrderConfirmationPage() {
 
     const [loading, setLoading] = useState(true);
     const [order, setOrder] = useState<OrderDetails | null>(null);
+    const [paying, setPaying] = useState(false);
     const trackedRef = useRef(false);
 
     useEffect(() => {
@@ -140,6 +203,8 @@ export default function OrderConfirmationPage() {
     };
 
     const handlePayNow = () => {
+        if (paying) return;
+        setPaying(true);
         const guestEmail = searchParams.get('guestEmail');
         const query = guestEmail ? `?guestEmail=${encodeURIComponent(guestEmail)}` : '';
         router.push(`/orders/${orderId}/payment${query}`);
@@ -189,56 +254,56 @@ export default function OrderConfirmationPage() {
         );
     }
 
-    const isCancelled = order.status === 'cancelled' || order.status === 'refunded';
+    const statusView = getOrderStatusView(order);
+    const isCancelled = statusView === 'cancelled' || statusView === 'refunded';
+
+    const statusClass = {
+        success: styles.statusSuccess,
+        pending: styles.statusPending,
+        failed: styles.statusFailed,
+        cancelled: styles.statusCancelled,
+        refunded: styles.statusRefunded,
+    }[statusView];
+
+    const statusContent = {
+        success: {
+            title: 'Order Confirmed!',
+            message: (
+                <>
+                    Thank you for your order. We&apos;ve sent a confirmation email to{' '}
+                    <strong>{order.guestEmail || 'your email'}</strong>
+                </>
+            ),
+        },
+        pending: {
+            title: 'Order Pending',
+            message: 'Your order has been received and is awaiting payment. Complete the payment to start processing.',
+        },
+        failed: {
+            title: 'Payment Failed',
+            message: 'We could not process your payment. You can retry the payment using the button below.',
+        },
+        cancelled: {
+            title: 'Order Cancelled',
+            message: 'This order has been cancelled. If this was unexpected, please contact our support team.',
+        },
+        refunded: {
+            title: 'Order Refunded',
+            message: 'This order has been refunded. Refunds typically take 5–7 business days to appear.',
+        },
+    }[statusView];
 
     return (
         <div className={styles.confirmationPage}>
             <div className={styles.container}>
-                {/* Success Header */}
-                {isCancelled ? (
-                    <div className={styles.cancelledHeader}>
-                        <div className={styles.cross}>
-                            <svg viewBox="0 0 52 52">
-                                <circle className={styles.checkmarkCircle} cx="26" cy="26" r="25" fill="none" stroke="#e74c3c" />
-                                <path className={styles.checkmarkCheck} fill="none" d="M16 16 36 36 M36 16 16 36" stroke="#e74c3c" strokeWidth="3" />
-                            </svg>
-                        </div>
-                        <h1>Order Cancelled</h1>
-                        <p className={styles.orderNumber}>Order #{order.orderNumber}</p>
-                        <p className={styles.message}>
-                            This order has been cancelled. If you have any questions, please contact support.
-                        </p>
+                <div className={`${styles.statusHeader} ${statusClass}`}>
+                    <div className={styles.statusIcon}>
+                        <OrderStatusIcon view={statusView} />
                     </div>
-                ) : (
-                    <div className={styles.successHeader}>
-                        <div className={styles.checkmark}>
-                            <svg viewBox="0 0 52 52">
-                                <circle className={styles.checkmarkCircle} cx="26" cy="26" r="25" fill="none" />
-                                <path className={styles.checkmarkCheck} fill="none" d="M14.1 27.2l7.1 7.2 16.7-16.8" />
-                            </svg>
-                        </div>
-                        <h1>Order {order.paymentStatus === 'paid' ? 'Confirmed!' : order.paymentStatus === 'failed' ? 'Failed!' : 'Pending!'}</h1>
-                        <p className={styles.orderNumber}>Order #{order.orderNumber}</p>
-                        <p className={styles.thankYou}>
-                            {order.paymentStatus === 'paid' && (
-                                <>
-                                    Thank you for your order. We've sent a confirmation email to{' '}
-                                    <strong>{order.guestEmail || 'your email'}</strong>
-                                </>
-                            )}
-                            {order.paymentStatus === 'pending' && (
-                                <>
-                                    Thank you for your order. We are processing your payment.
-                                </>
-                            )}
-                            {order.paymentStatus === 'failed' && (
-                                <>
-                                    Payment failed. Please try again.
-                                </>
-                            )}
-                        </p>
-                    </div>
-                )}
+                    <h1>{statusContent.title}</h1>
+                    <p className={styles.orderNumber}>Order #{order.orderNumber}</p>
+                    <p className={styles.statusMessage}>{statusContent.message}</p>
+                </div>
 
                 <div className={styles.contentGrid}>
                     {/* Order Details */}
@@ -360,18 +425,27 @@ export default function OrderConfirmationPage() {
                             </div>
 
                             <div className={styles.actions}>
-                                {/* Pay Now button - only show if payment is pending */}
-                                {order.paymentStatus === 'pending' && (
+                                {/* Payment action is only relevant for pending/failed payments */}
+                                {(statusView === 'pending' || statusView === 'failed') && (
                                     <button
                                         className={styles.btnPrimary}
                                         onClick={handlePayNow}
+                                        disabled={paying}
+                                        aria-busy={paying}
                                     >
-                                        Pay Now
+                                        {paying ? (
+                                            <>
+                                                <InlineSpinner />
+                                                Redirecting…
+                                            </>
+                                        ) : (
+                                            statusView === 'failed' ? 'Retry Payment' : 'Pay Now'
+                                        )}
                                     </button>
                                 )}
 
-                                {/* Cancel Order button - only show if order is not shipped or completed */}
-                                {!['shipped', 'delivered', 'completed', 'cancelled'].includes(order.status) && (
+                                {/* Cancel Order button - only show if order is still active */}
+                                {!['shipped', 'delivered', 'completed', 'cancelled', 'canceled', 'refunded', 'returned'].includes(order.status) && (
                                     <button
                                         className={styles.btnDanger}
                                         onClick={handleCancelOrder}
@@ -399,15 +473,26 @@ export default function OrderConfirmationPage() {
                         {/* What's Next */}
                         {!isCancelled && (
                             <div className={styles.nextSteps}>
-                                <h3>What's Next?</h3>
+                                <h3>What&apos;s Next?</h3>
                                 <ul>
-                                    <li>
-                                        <span className={styles.stepIcon}><Mail /></span>
-                                        <span>You'll receive an email confirmation shortly</span>
-                                    </li>
+                                    {statusView === 'pending' || statusView === 'failed' ? (
+                                        <li>
+                                            <span className={styles.stepIcon}><CreditCard /></span>
+                                            <span>
+                                                {statusView === 'failed'
+                                                    ? 'Retry the payment above to continue with your order'
+                                                    : 'Complete your payment to start processing your order'}
+                                            </span>
+                                        </li>
+                                    ) : (
+                                        <li>
+                                            <span className={styles.stepIcon}><Mail /></span>
+                                            <span>You&apos;ll receive an email confirmation shortly</span>
+                                        </li>
+                                    )}
                                     <li>
                                         <span className={styles.stepIcon}><Box /></span>
-                                        <span>We'll notify you when your order ships</span>
+                                        <span>We&apos;ll notify you when your order ships</span>
                                     </li>
                                     <li>
                                         <span className={styles.stepIcon}><Truck /></span>
@@ -419,6 +504,12 @@ export default function OrderConfirmationPage() {
                     </div>
                 </div>
             </div>
+
+            <CheckoutLoader
+                open={paying}
+                title="Opening payment"
+                message="Taking you to the secure payment page…"
+            />
         </div>
     );
 }

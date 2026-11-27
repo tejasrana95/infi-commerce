@@ -12,6 +12,7 @@ interface StripePaymentFormProps {
     orderId: string;
     onSuccess: () => void;
     onError: (error: string) => void;
+    onReady?: () => void;
     queryString?: string;
 }
 
@@ -21,6 +22,7 @@ export default function StripePaymentForm({
     orderId,
     onSuccess,
     onError,
+    onReady,
     queryString = '',
 }: StripePaymentFormProps) {
     const stripe = useStripe();
@@ -104,7 +106,7 @@ export default function StripePaymentForm({
     return (
         <form onSubmit={handleSubmit} className={styles.stripeForm}>
             <div className={styles.paymentElement}>
-                <PaymentElement />
+                <PaymentElement onReady={onReady} />
             </div>
 
             {errorMessage && (
@@ -117,8 +119,16 @@ export default function StripePaymentForm({
                 type="submit"
                 disabled={!stripe || processing}
                 className={styles.submitButton}
+                aria-busy={processing}
             >
-                {processing ? 'Processing...' : `Pay ${formatPrice(amount, currencyProp, false)}`}
+                {processing ? (
+                    <>
+                        <span className={styles.spinner} aria-hidden="true" />
+                        Processing…
+                    </>
+                ) : (
+                    `Pay ${formatPrice(amount, currencyProp, false)}`
+                )}
             </button>
         </form>
     );

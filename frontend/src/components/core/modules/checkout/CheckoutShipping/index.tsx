@@ -17,6 +17,7 @@ export default function CheckoutShipping({ config: propsConfig }: CheckoutShippi
         shippingAddress,
         shippingCost,
         shippingDetails,
+        shippingLoading,
         storeConfig,
         restrictedItems
     } = useCheckout();
@@ -40,15 +41,30 @@ export default function CheckoutShipping({ config: propsConfig }: CheckoutShippi
         return (
             <div className={styles.shippingModule}>
                 <h2 className={styles.title}>Shipping Method</h2>
-                <div className={styles.errorContainer} style={{ padding: '15px', backgroundColor: '#fff5f5', border: '1px solid #fed7d7', borderRadius: '4px', color: '#c53030' }}>
-                    <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '10px' }}>Shipping Restrictions</h3>
-                    <p style={{ marginBottom: '10px' }}>{`The following item${restrictedItems.length > 1 ? 's' : ''} cannot be shipped to your selected location`}:</p>
-                    <ul style={{ paddingLeft: '20px', listStyleType: 'disc' }}>
+                <div className={styles.errorContainer}>
+                    <h3>Shipping restrictions</h3>
+                    <p>{`The following item${restrictedItems.length > 1 ? 's' : ''} cannot be shipped to your selected location:`}</p>
+                    <ul>
                         {restrictedItems.map((item, index) => (
-                            <li key={index} style={{ marginBottom: '4px' }}>{item}</li>
+                            <li key={index}>{item}</li>
                         ))}
                     </ul>
-                    <p style={{ marginTop: '10px', fontSize: '14px' }}>Please remove these items or select a different shipping address.</p>
+                    <p>Please remove these items or select a different shipping address.</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (shippingLoading) {
+        return (
+            <div className={styles.shippingModule}>
+                <h2 className={styles.title}>Shipping Method</h2>
+                <div className={styles.loadingCard} role="status" aria-live="polite">
+                    <div className={styles.loadingSpinner} aria-hidden="true" />
+                    <div className={styles.loadingText}>
+                        <strong>Calculating shipping rates…</strong>
+                        <span>Finding the best delivery options for your address.</span>
+                    </div>
                 </div>
             </div>
         );
@@ -61,12 +77,14 @@ export default function CheckoutShipping({ config: propsConfig }: CheckoutShippi
 
             <div className={styles.methodCard}>
                 <div className={styles.methodHeader}>
-                    <input
-                        type="radio"
-                        checked={true}
-                        readOnly
-                        className={styles.radio}
-                    />
+                    <span className={styles.methodIcon} aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="1" y="3" width="15" height="13" rx="1" />
+                            <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+                            <circle cx="5.5" cy="18.5" r="2.5" />
+                            <circle cx="18.5" cy="18.5" r="2.5" />
+                        </svg>
+                    </span>
                     <div className={styles.methodInfo}>
                         <div className={styles.methodName}>{shippingDetails?.name || 'Standard Shipping'}</div>
                         {showEstimatedDates && (
@@ -74,11 +92,10 @@ export default function CheckoutShipping({ config: propsConfig }: CheckoutShippi
                                 {shippingDetails?.estimatedDays || shippingDetails?.description || 'Delivery in 3-7 business days'}
                             </div>
                         )}
-                        <div className={styles.price}>
-                            {shippingCost === 0 ? 'FREE' : formatPriceWithExchange(shippingCost)}
-                        </div>
                     </div>
-
+                    <div className={styles.price}>
+                        {shippingCost === 0 ? 'FREE' : formatPriceWithExchange(shippingCost)}
+                    </div>
                 </div>
             </div>
         </div>

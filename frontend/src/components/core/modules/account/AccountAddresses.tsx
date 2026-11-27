@@ -311,6 +311,23 @@ export default function AccountAddressesModule({ config = {} }: ModuleProps) {
                                         <input type="text" name="address2" value={formData.address2 || ''} onChange={handleChange} />
                                     </div>
                                     <div className={styles.formGroup}>
+                                        <label>Country</label>
+                                        <select
+                                            name="country"
+                                            value={formData.country}
+                                            onChange={handleCountryChange}
+                                            required
+                                            className={styles.select}
+                                        >
+                                            <option value="">Select Country</option>
+                                            {availableCountries.map(country => (
+                                                <option key={country._id} value={country.countryCode}>
+                                                    {country.countryName}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className={styles.formGroup}>
                                         <label>City</label>
                                         {availableCities.length > 0 ? (
                                             <select
@@ -355,23 +372,6 @@ export default function AccountAddressesModule({ config = {} }: ModuleProps) {
                                     <div className={styles.formGroup}>
                                         <label>Postal Code</label>
                                         <input type="text" name="postalCode" value={formData.postalCode} onChange={handleChange} required />
-                                    </div>
-                                    <div className={styles.formGroup}>
-                                        <label>Country</label>
-                                        <select
-                                            name="country"
-                                            value={formData.country}
-                                            onChange={handleCountryChange}
-                                            required
-                                            className={styles.select}
-                                        >
-                                            <option value="">Select Country</option>
-                                            {availableCountries.map(country => (
-                                                <option key={country._id} value={country.countryCode}>
-                                                    {country.countryName}
-                                                </option>
-                                            ))}
-                                        </select>
                                     </div>
                                     <div className={`${styles.formGroup} ${styles.fullWidth}`}>
                                         <label>Phone Number (e.g. +919876543210)</label>

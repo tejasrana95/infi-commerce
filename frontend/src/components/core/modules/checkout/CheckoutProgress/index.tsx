@@ -6,7 +6,7 @@ import React from 'react';
 import styles from './CheckoutProgress.module.scss';
 
 interface CheckoutProgressProps {
-    config: {
+    config?: {
         style?: 'numbered' | 'icons';
         showLabels?: boolean;
         steps?: string[];
@@ -15,6 +15,8 @@ interface CheckoutProgressProps {
     onStepClick?: (step: number) => void;
     canGoToStep?: (step: number) => boolean;
 }
+
+const DEFAULT_STEPS = ['Address', 'Shipping', 'Payment', 'Review'];
 
 export default function CheckoutProgress({
     config,
@@ -25,100 +27,158 @@ export default function CheckoutProgress({
     const {
         style = 'numbered',
         showLabels = true,
-        steps = ['Address', 'Shipping', 'Payment', 'Review'],
+        steps: configuredSteps,
     } = config || {};
 
-    const handleStepClick = (stepNum: number) => {
-        if (canGoToStep(stepNum) && onStepClick) {
+    // The checkout flow always has four phases (address, shipping, payment, review).
+    // Only honour a custom step list when it matches that shape — otherwise a
+    // partial/stale config would leave the stepper with missing steps.
+    const steps = Array.isArray(configuredSteps) && configuredSteps.length === DEFAULT_STEPS.length
+        ? configuredSteps
+        : DEFAULT_STEPS;
+    const totalSteps = steps.length;
+    const safeCurrentStep = Math.min(Math.max(currentStep, 1), totalSteps);
+    const activeLabel = steps[safeCurrentStep - 1] || '';
+    const progressScale = totalSteps > 1
+        ? (safeCurrentStep - 1) / (totalSteps - 1)
+        : 1;
+
+    const handleStepClick = (stepNum: number, isClickable: boolean) => {
+        if (isClickable && stepNum !== safeCurrentStep && onStepClick) {
             onStepClick(stepNum);
         }
     };
 
     return (
-        <div className={styles.progressContainer}>
-            <div className={styles.progressBar}>
+        <nav aria-label="Checkout progress" className={styles.progressContainer}>
+            {/* Mobile summary header so step context is never lost on narrow screens */}
+            <div className={styles.mobileHeader}>
+                <span className={styles.mobileStepCount}>
+                    Step {safeCurrentStep} of {totalSteps}
+                </span>
+                {showLabels && activeLabel && (
+                    <span className={styles.mobileStepLabel}>{activeLabel}</span>
+                )}
+            </div>
+
+            <div
+                className={styles.mobileBar}
+                role="progressbar"
+                aria-valuemin={1}
+                aria-valuemax={totalSteps}
+                aria-valuenow={safeCurrentStep}
+                aria-valuetext={activeLabel ? `Step ${safeCurrentStep} of ${totalSteps}: ${activeLabel}` : undefined}
+            >
+                <div
+                    className={styles.mobileBarFill}
+                    style={{ '--progress-scale': progressScale } as React.CSSProperties}
+                />
+            </div>
+
+            <ol className={styles.progressBar}>
                 {steps.map((step, index) => {
                     const stepNum = index + 1;
-                    const isActive = currentStep === stepNum;
-                    const isCompleted = currentStep > stepNum;
-                    const isClickable = canGoToStep(stepNum);
+                    const isActive = safeCurrentStep === stepNum;
+                    const isCompleted = safeCurrentStep > stepNum;
+                    const isClickable = isCompleted || (canGoToStep(stepNum) && !isActive);
+                    const hasNext = index < totalSteps - 1;
+                    const statusText = isCompleted
+                        ? 'completed'
+                        : isActive
+                            ? 'current step'
+                            : 'upcoming';
 
                     return (
-                        <React.Fragment key={step}>
-                            <div
-                                className={`
-                                    ${styles.step}
-                                    ${isActive ? styles.active : ''}
-                                    ${isCompleted ? styles.completed : ''}
-                                    ${isClickable ? styles.clickable : ''}
-                                `}
-                                onClick={() => handleStepClick(stepNum)}
-                                role="button"
-                                tabIndex={isClickable ? 0 : -1}
+                        <li
+                            key={`${step}-${stepNum}`}
+                            className={`
+                                ${styles.stepItem}
+                                ${isActive ? styles.active : ''}
+                                ${isCompleted ? styles.completed : ''}
+                                ${!isActive && !isCompleted ? styles.upcoming : ''}
+                            `}
+                        >
+                            {hasNext && (
+                                <span
+                                    aria-hidden="true"
+                                    className={`${styles.connector} ${isCompleted ? styles.connectorCompleted : ''}`}
+                                />
+                            )}
+
+                            <button
+                                type="button"
+                                className={`${styles.stepButton} ${isClickable ? styles.clickable : ''}`}
+                                onClick={() => handleStepClick(stepNum, isClickable)}
+                                disabled={!isClickable && !isActive}
                                 aria-current={isActive ? 'step' : undefined}
                             >
-                                <div className={styles.stepCircle}>
+                                <span className={styles.stepCircle} aria-hidden="true">
                                     {isCompleted ? (
                                         <svg
                                             className={styles.checkIcon}
                                             viewBox="0 0 24 24"
                                             fill="none"
                                             stroke="currentColor"
-                                            strokeWidth="3"
+                                            strokeWidth="2.75"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
                                         >
                                             <polyline points="20 6 9 17 4 12" />
                                         </svg>
-                                    ) : style === 'numbered' ? (
-                                        stepNum
+                                    ) : style === 'icons' ? (
+                                        <StepIcon step={step} fallbackNumber={stepNum} />
                                     ) : (
-                                        <StepIcon step={step} />
+                                        <span>{stepNum}</span>
                                     )}
-                                </div>
-                                {showLabels && (
+                                </span>
+
+                                {showLabels ? (
                                     <span className={styles.stepLabel}>{step}</span>
+                                ) : (
+                                    <span className={styles.visuallyHidden}>{step}</span>
                                 )}
-                            </div>
-                            {index < steps.length - 1 && (
-                                <div
-                                    className={`
-                                        ${styles.connector}
-                                        ${isCompleted ? styles.completed : ''}
-                                        ${showLabels ? styles.showLabels : ''}
-                                    `}
-                                />
-                            )}
-                        </React.Fragment>
+
+                                <span className={styles.visuallyHidden}> ({statusText})</span>
+                            </button>
+                        </li>
                     );
                 })}
-            </div>
-        </div>
+            </ol>
+        </nav>
     );
 }
 
 // Helper component for step icons
-function StepIcon({ step }: { step: string }) {
+function StepIcon({ step, fallbackNumber }: { step: string; fallbackNumber: number }) {
+    const key = step.trim().toLowerCase();
     const iconMap: Record<string, React.ReactNode> = {
-        Address: (
-            <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
-                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+        address: (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="18" height="18">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
             </svg>
         ),
-        Shipping: (
-            <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
-                <path d="M20 8h-3V4H3c-1.1 0-2 .9-2 2v11h2c0 1.66 1.34 3 3 3s3-1.34 3-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3h2v-5l-3-4zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm13.5-9l1.96 2.5H17V9.5h2.5zm-1.5 9c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z" />
+        shipping: (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="18" height="18">
+                <rect x="1" y="3" width="15" height="13" rx="1" />
+                <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+                <circle cx="5.5" cy="18.5" r="2.5" />
+                <circle cx="18.5" cy="18.5" r="2.5" />
             </svg>
         ),
-        Payment: (
-            <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
-                <path d="M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z" />
+        payment: (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="18" height="18">
+                <rect x="1" y="4" width="22" height="16" rx="2" ry="2" />
+                <line x1="1" y1="10" x2="23" y2="10" />
             </svg>
         ),
-        Review: (
-            <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
-                <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+        review: (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="18" height="18">
+                <path d="M9 11l3 3L22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
             </svg>
         ),
     };
 
-    return <>{iconMap[step] || step}</>;
+    return <>{iconMap[key] || fallbackNumber}</>;
 }

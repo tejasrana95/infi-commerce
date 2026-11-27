@@ -212,7 +212,32 @@ export default function AddressForm({
                         placeholder="Apartment, suite, unit, building, floor, etc."
                     />
                 </div>
-
+                {/* Country */}
+                <div className={styles.formGroup}>
+                    <label htmlFor="country">
+                        Country <span className={styles.required}>*</span>
+                    </label>
+                    <select
+                        id="country"
+                        name="country"
+                        value={formData.country || ''}
+                        onChange={handleChange}
+                        className={errors.country ? styles.error : ''}
+                        disabled={loadingCountries}
+                    >
+                        <option value="">Select Country</option>
+                        {countries.length > 0 ? (
+                            countries.map(country => (
+                                <option key={country._id} value={country.code}>
+                                    {country.name}
+                                </option>
+                            ))
+                        ) : (
+                            <option disabled>Loading countries...</option>
+                        )}
+                    </select>
+                    {errors.country && <span className={styles.errorMessage}>{errors.country}</span>}
+                </div>
                 {/* City */}
                 <div className={styles.formGroup}>
                     <label htmlFor="city">
@@ -263,33 +288,6 @@ export default function AddressForm({
                         />
                     )}
                     {errors.state && <span className={styles.errorMessage}>{errors.state}</span>}
-                </div>
-
-                {/* Country */}
-                <div className={styles.formGroup}>
-                    <label htmlFor="country">
-                        Country <span className={styles.required}>*</span>
-                    </label>
-                    <select
-                        id="country"
-                        name="country"
-                        value={formData.country || ''}
-                        onChange={handleChange}
-                        className={errors.country ? styles.error : ''}
-                        disabled={loadingCountries}
-                    >
-                        <option value="">Select Country</option>
-                        {countries.length > 0 ? (
-                            countries.map(country => (
-                                <option key={country._id} value={country.code}>
-                                    {country.name}
-                                </option>
-                            ))
-                        ) : (
-                            <option disabled>Loading countries...</option>
-                        )}
-                    </select>
-                    {errors.country && <span className={styles.errorMessage}>{errors.country}</span>}
                 </div>
 
                 {/* Postal Code */}

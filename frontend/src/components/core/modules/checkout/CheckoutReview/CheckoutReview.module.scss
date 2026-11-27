@@ -1,72 +1,75 @@
 @use '@/styles/breakpoints' as *;
+@use '../checkout-ui' as *;
+
+.reviewModule {
+    animation: checkoutFadeUp 0.3s ease-out;
+}
 
 .title {
-    font-size: 1.5rem;
-    font-weight: 600;
-    color: #1e293b;
-    margin-bottom: 2rem;
-    padding-bottom: 1rem;
-    border-bottom: 1px solid #e2e8f0;
+    @include section-title;
+    margin-bottom: 1.35rem;
 }
 
 .reviewGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 1.5rem;
-    margin-bottom: 2rem;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
 }
 
 .reviewSection {
-    background: white;
-    padding: 1.5rem;
-    border: 1px solid #e2e8f0;
-    border-radius: 12px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-    transition: all 0.2s ease;
     display: flex;
     flex-direction: column;
+    padding: 1.25rem;
+    border: 1px solid $border;
+    border-radius: $radius-md;
+    background: $surface;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
 
     &:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-        border-color: #cbd5e1;
+        border-color: color-mix(in srgb, var(--color-primary, #2563eb) 35%, $border);
+        box-shadow: 0 12px 26px -22px rgba(15, 23, 42, 0.5);
     }
 }
 
 .sectionHeader {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    margin-bottom: 1.25rem;
-    padding-bottom: 0.75rem;
-    border-bottom: 1px solid #f1f5f9;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.9rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid $surface-subtle;
 
     h3 {
-        font-size: 0.875rem;
-        font-weight: 600;
-        color: #64748b;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        margin: 0;
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: 0.45rem;
+        margin: 0;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: $text-muted;
+
+        svg {
+            color: var(--color-primary, #2563eb);
+        }
     }
 
     button {
-        background: none;
         border: none;
-        color: var(--color-primary);
-        font-size: 0.875rem;
-        font-weight: 500;
+        background: transparent;
+        color: var(--color-primary, #2563eb);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        padding: 0.2rem 0.45rem;
+        border-radius: 6px;
         cursor: pointer;
-        padding: 0.25rem 0.5rem;
-        border-radius: 4px;
-        transition: background 0.2s;
+        transition: background 0.16s ease;
 
         &:hover {
-            background: #eff6ff;
-            text-decoration: none;
+            background: color-mix(in srgb, var(--color-primary, #2563eb) 10%, transparent);
         }
     }
 }
@@ -75,90 +78,51 @@
     flex: 1;
 
     p {
-        margin: 0.35rem 0;
-        color: #475569;
-        font-size: 0.925rem;
+        margin: 0.25rem 0;
+        font-size: 0.875rem;
         line-height: 1.5;
+        color: $text-muted;
 
         strong {
-            color: #1e293b;
+            color: $text;
             font-weight: 600;
         }
 
         &.missing {
-            color: #94a3b8;
-            font-style: italic;
-            background: #f8fafc;
             padding: 0.75rem;
-            border-radius: 6px;
             text-align: center;
-            border: 1px dashed #cbd5e1;
+            font-style: italic;
+            color: $text-subtle;
+            background: $surface-muted;
+            border: 1px dashed $border-strong;
+            border-radius: $radius-sm;
         }
     }
 }
 
 .noteSection {
-    background: white;
-    padding: 1.5rem;
-    border: 1px solid #e2e8f0;
-    border-radius: 12px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    padding: 1.25rem;
+    border: 1px solid $border;
+    border-radius: $radius-md;
+    background: $surface;
 
     label {
         display: block;
+        margin-bottom: 0.55rem;
         font-size: 0.875rem;
         font-weight: 600;
-        color: #1e293b;
-        margin-bottom: 0.75rem;
+        color: $text;
     }
 
     textarea {
-        width: 100%;
-        padding: 1rem;
-        border: 1px solid #e2e8f0;
-        border-radius: 8px;
-        font-size: 0.925rem;
-        font-family: inherit;
+        @include input-base;
+        min-height: 96px;
         resize: vertical;
-        transition: all 0.2s;
-        background: #f8fafc;
-
-        &:focus {
-            outline: none;
-            border-color: var(--color-primary);
-            background: white;
-            box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.1);
-        }
-
-        &::placeholder {
-            color: #94a3b8;
-        }
+        line-height: 1.5;
     }
 }
 
-@include mobile {
-    .reviewGrid {
-        grid-template-columns: 1fr;
-    }
-
-    .reviewSection {
-        padding: 1rem;
-    }
-}
-
-.reviewModule {
-    // Parent container styles
-}
-
-.title {
-    font-size: 1.5rem;
-    font-weight: 600;
-    color: #1e293b;
-    margin-bottom: 1.5rem;
-    padding-bottom: 1rem;
-    border-bottom: 1px solid #e2e8f0;
-}
-
+// Legacy item styles (kept for reuse) --------------------------------------
 .reviewSections {
     display: grid;
     gap: 1.5rem;
@@ -166,60 +130,12 @@
 
 .section {
     padding: 1.25rem;
-    background: #f8fafc;
-    border-radius: 12px;
-}
-
-.sectionHeader {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 0.75rem;
-
-    h3 {
-        font-size: 0.875rem;
-        font-weight: 600;
-        color: #475569;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        margin: 0;
-    }
-
-    button {
-        background: none;
-        border: none;
-        color: var(--color-primary);
-        font-size: 0.875rem;
-        font-weight: 500;
-        cursor: pointer;
-
-        &:hover {
-            text-decoration: underline;
-        }
-    }
-}
-
-.sectionContent {
-    p {
-        margin: 0.25rem 0;
-        color: #475569;
-        font-size: 0.875rem;
-        line-height: 1.5;
-
-        &.name {
-            font-weight: 600;
-            color: #1e293b;
-        }
-
-        &.phone {
-            color: #64748b;
-            margin-top: 0.5rem;
-        }
-    }
+    background: $surface-muted;
+    border-radius: $radius-md;
 }
 
 .empty {
-    color: #94a3b8;
+    color: $text-subtle;
     font-style: italic;
 }
 
@@ -227,15 +143,10 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    color: #1e293b;
+    color: $text;
     font-weight: 500;
-
-    svg {
-        color: var(--color-primary);
-    }
 }
 
-// Order Items
 .itemsList {
     display: flex;
     flex-direction: column;
@@ -247,9 +158,9 @@
     align-items: center;
     gap: 1rem;
     padding: 0.75rem;
-    background: white;
-    border-radius: 8px;
-    border: 1px solid #e2e8f0;
+    background: $surface;
+    border: 1px solid $border;
+    border-radius: $radius-sm;
 }
 
 .itemImage {
@@ -267,7 +178,7 @@
     .placeholder {
         width: 100%;
         height: 100%;
-        background: #e2e8f0;
+        background: $surface-subtle;
         border-radius: 6px;
     }
 }
@@ -282,62 +193,29 @@
 
 .itemName {
     font-weight: 500;
-    color: #1e293b;
+    color: $text;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.itemAttrs {
-    font-size: 0.75rem;
-    color: #64748b;
-}
-
+.itemAttrs,
 .itemQty {
     font-size: 0.75rem;
-    color: #475569;
+    color: $text-muted;
 }
 
 .itemPrice {
     font-weight: 600;
-    color: #1e293b;
+    color: $text;
     white-space: nowrap;
 }
 
-// Customer Note
-.noteSection {
-    margin-top: 1.5rem;
-
-    label {
-        display: block;
-        font-size: 0.875rem;
-        font-weight: 500;
-        color: #475569;
-        margin-bottom: 0.5rem;
-    }
-
-    textarea {
-        width: 100%;
-        padding: 0.75rem 1rem;
-        border: 1px solid #e2e8f0;
-        border-radius: 8px;
-        font-size: 0.875rem;
-        resize: vertical;
-        font-family: inherit;
-
-        &:focus {
-            outline: none;
-            border-color: var(--color-primary);
-            box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.1);
-        }
-
-        &::placeholder {
-            color: #94a3b8;
-        }
-    }
-}
-
 @include mobile {
+    .reviewGrid {
+        grid-template-columns: 1fr;
+    }
+
     .orderItem {
         flex-wrap: wrap;
     }

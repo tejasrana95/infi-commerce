@@ -23,7 +23,9 @@ export default function CheckoutSummary({ config: propsConfig }: CheckoutSummary
         handleApplyCoupon,
         handleRemoveCoupon,
         setCouponCode,
-        shippingAddress
+        shippingAddress,
+        shippingLoading,
+        taxLoading
     } = useCheckout();
 
     const { formatPriceWithExchange } = useCurrency();
@@ -48,7 +50,7 @@ export default function CheckoutSummary({ config: propsConfig }: CheckoutSummary
                     <span className={styles.totalValue}>{formatPriceWithExchange(orderSummary.total)}</span>
                 </div>
                 {collapsibleMobile && (
-                    <button className={`${styles.expandBtn} ${isExpanded ? styles.expanded : ''}`}>
+                    <button type="button" className={`${styles.expandBtn} ${isExpanded ? styles.expanded : ''}`}>
                         {isExpanded ? 'Hide Details' : 'Show Details'}
                     </button>
                 )}
@@ -89,7 +91,7 @@ export default function CheckoutSummary({ config: propsConfig }: CheckoutSummary
                         {appliedCoupon ? (
                             <div className={styles.appliedCoupon}>
                                 <span>Code: <strong>{appliedCoupon.code}</strong></span>
-                                <button onClick={handleRemoveCoupon} className={styles.removeBtn}>×</button>
+                                <button type="button" onClick={handleRemoveCoupon} className={styles.removeBtn}>×</button>
                             </div>
                         ) : (
                             <div className={styles.couponInput}>
@@ -101,6 +103,7 @@ export default function CheckoutSummary({ config: propsConfig }: CheckoutSummary
                                     onKeyDown={(e) => e.key === 'Enter' && handleApplyCoupon()}
                                 />
                                 <button
+                                    type="button"
                                     onClick={handleApplyCoupon}
                                     disabled={couponLoading || !couponCode.trim()}
                                 >
@@ -121,16 +124,30 @@ export default function CheckoutSummary({ config: propsConfig }: CheckoutSummary
                     <div className={styles.row}>
                         <span>Shipping</span>
                         <span>
-                            {orderSummary.shipping > 0
+                            {shippingLoading && shippingAddress ? (
+                                <span className={styles.calculating}>
+                                    <span className={styles.miniSpinner} aria-hidden="true" />
+                                    Calculating…
+                                </span>
+                            ) : orderSummary.shipping > 0
                                 ? formatPriceWithExchange(orderSummary.shipping)
-                                : (shippingAddress ? 'Free' : 'Calculated at next step')}
+                                : (shippingAddress ? 'Free' : 'At next step')}
                         </span>
                     </div>
 
-                    {orderSummary.tax > 0 && (
+                    {(orderSummary.tax > 0 || taxLoading) && (
                         <div className={styles.row}>
                             <span>Tax</span>
-                            <span>{formatPriceWithExchange(orderSummary.tax)}</span>
+                            <span>
+                                {taxLoading ? (
+                                    <span className={styles.calculating}>
+                                        <span className={styles.miniSpinner} aria-hidden="true" />
+                                        Calculating…
+                                    </span>
+                                ) : (
+                                    formatPriceWithExchange(orderSummary.tax)
+                                )}
+                            </span>
                         </div>
                     )}
 
@@ -145,6 +162,14 @@ export default function CheckoutSummary({ config: propsConfig }: CheckoutSummary
                         <span>Total</span>
                         <span>{formatPriceWithExchange(orderSummary.total)}</span>
                     </div>
+                </div>
+
+                <div className={styles.trustNote}>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        <path d="m9 12 2 2 4-4" />
+                    </svg>
+                    Secure checkout · Buyer protection included
                 </div>
             </div>
         </div>

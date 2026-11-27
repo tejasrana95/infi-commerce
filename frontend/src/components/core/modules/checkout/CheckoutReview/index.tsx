@@ -48,7 +48,7 @@ export default function CheckoutReview({ config: propsConfig }: CheckoutReviewPr
                             </svg>
                             Shipping
                         </h3>
-                        {showEditButtons && <button onClick={() => goToStep(1)}>Edit</button>}
+                        {showEditButtons && <button type="button" onClick={() => goToStep(1)}>Edit</button>}
                     </div>
                     {shippingAddress ? (
                         <div className={styles.sectionContent}>
@@ -76,7 +76,7 @@ export default function CheckoutReview({ config: propsConfig }: CheckoutReviewPr
                             </svg>
                             Billing
                         </h3>
-                        {showEditButtons && <button onClick={() => goToStep(1)}>Edit</button>}
+                        {showEditButtons && <button type="button" onClick={() => goToStep(1)}>Edit</button>}
                     </div>
                     {sameAsShipping ? (
                         <div className={styles.sectionContent}>
@@ -108,7 +108,7 @@ export default function CheckoutReview({ config: propsConfig }: CheckoutReviewPr
                             </svg>
                             Payment
                         </h3>
-                        {showEditButtons && <button onClick={() => goToStep(3)}>Edit</button>}
+                        {showEditButtons && <button type="button" onClick={() => goToStep(3)}>Edit</button>}
                     </div>
                     {selectedPayment ? (
                         <div className={styles.sectionContent}>

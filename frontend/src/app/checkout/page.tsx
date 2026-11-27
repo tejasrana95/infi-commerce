@@ -36,6 +36,11 @@ const fallbackCheckoutLayout: Section[] = [
                 order: 0,
                 config: {
                     mode: 'stepper',
+                    progress: {
+                        style: 'numbered',
+                        showLabels: true,
+                        steps: ['Address', 'Shipping', 'Payment', 'Review']
+                    },
                     address: {
                         displayStyle: 'cards',
                         showBillingToggle: true

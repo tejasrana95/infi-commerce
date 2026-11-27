@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { useCheckout } from '../context';
 import styles from './CheckoutOnePage.module.scss';
+import { InlineSpinner } from '@/components/core/modules/checkout/CheckoutLoader';
 
 // We accept children as props (slots) but configuration comes from context
 export interface CheckoutOnePageProps {
@@ -219,7 +220,14 @@ function PlaceOrderButtonWrapper() {
             onClick={handlePlaceOrder}
             disabled={submitting || restrictedItems.length > 0 || (storeConfig?.shippingEnabled && !shippingDetails)}
         >
-            {submitting ? 'Placing Order...' : 'Place Order'}
+            {submitting ? (
+                <>
+                    <InlineSpinner />
+                    Placing order…
+                </>
+            ) : (
+                'Place Order'
+            )}
         </button>
     );
 }
