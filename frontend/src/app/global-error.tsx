@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 
 export default function GlobalError({
     error,
@@ -9,6 +9,25 @@ export default function GlobalError({
     error: Error & { digest?: string };
     reset: () => void;
 }) {
+    useEffect(() => {
+        // Recover from Next.js 16.2 version-skew ("router state header ...
+        // could not be parsed") by doing one hard reload to pick up the current
+        // bundle. Guarded so a persistent failure can't reload-loop.
+        const message = error?.message || '';
+        const isRouterStateSkew =
+            message.includes('router state header') ||
+            String((error as { digest?: string })?.digest || '').includes('E10');
+
+        if (isRouterStateSkew && typeof window !== 'undefined') {
+            const KEY = 'router-state-skew-reload';
+            const last = Number(sessionStorage.getItem(KEY) || 0);
+            if (Date.now() - last > 10_000) {
+                sessionStorage.setItem(KEY, String(Date.now()));
+                window.location.reload();
+            }
+        }
+    }, [error]);
+
     return (
         <html lang="en">
             <body className="flex flex-col items-center justify-center min-h-screen font-sans bg-gray-50 text-gray-900">

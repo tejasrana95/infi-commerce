@@ -1,26 +1,35 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-export function proxy(request: NextRequest) {
+/**
+ * Build a safe 301 redirect for legacy flat URLs (`/product/:slug` etc.).
+ *
+ * The slug comes straight from the request path, so it must not be allowed to
+ * turn into a protocol-relative or absolute URL (e.g. `/product//evil.com` →
+ * `//evil.com`). Slugs that start with a slash/backslash, or whose resolved URL
+ * escapes our origin, are rejected so the request falls through to a normal
+ * 404 instead of an off-host redirect.
+ */
+function legacySlugRedirect(request: NextRequest, prefix: string): NextResponse | null {
     const { pathname, search } = request.nextUrl;
+    if (!pathname.startsWith(prefix)) return null;
 
+    const slug = pathname.slice(prefix.length);
+    if (!slug || slug.startsWith('/') || slug.startsWith('\\')) return null;
+
+    const base = new URL(request.url);
+    const target = new URL(`/${slug}${search}`, base);
+    if (target.origin !== base.origin) return null;
+
+    return NextResponse.redirect(target, 301);
+}
+
+export function proxy(request: NextRequest) {
     // --- 301 Redirects for Flat URLs ---
-    // Redirect /product/:slug to /:slug
-    if (pathname.startsWith('/product/')) {
-        const slug = pathname.replace('/product/', '');
-        return NextResponse.redirect(new URL(`/${slug}${search}`, request.url), 301);
-    }
-
-    // Redirect /category/:slug to /:slug
-    if (pathname.startsWith('/category/')) {
-        const slug = pathname.replace('/category/', '');
-        return NextResponse.redirect(new URL(`/${slug}${search}`, request.url), 301);
-    }
-
-    // Redirect /page/:slug to /:slug
-    if (pathname.startsWith('/page/')) {
-        const slug = pathname.replace('/page/', '');
-        return NextResponse.redirect(new URL(`/${slug}${search}`, request.url), 301);
+    // /product/:slug -> /:slug, /category/:slug -> /:slug, /page/:slug -> /:slug
+    for (const prefix of ['/product/', '/category/', '/page/'] as const) {
+        const redirect = legacySlugRedirect(request, prefix);
+        if (redirect) return redirect;
     }
     // -----------------------------------
 
@@ -44,17 +53,18 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
 }
 
-// Run middleware on all routes except static assets and internal requests
+// Only run the proxy for the legacy URL prefixes it actually rewrites.
+//
+// The previous catch-all matcher also ran on every normal App Router request,
+// including client `_rsc` soft navigations. With Next.js 16.2 that broad matcher
+// is a known trigger for the server-side error
+// "The router state header was sent but could not be parsed" (vercel/next.js
+// #91723). Normal pages must not invoke the proxy; the `?nocache` data bypass is
+// handled inside the page itself via `hasNoCacheParam`, so nothing is lost here.
 export const config = {
     matcher: [
-        /*
-         * Match all request paths except for the ones starting with:
-         * - api (API routes)
-         * - _next/static (static files)
-         * - _next/image (image optimization files)
-         * - favicon.ico (favicon file)
-         * - .well-known (system files like DevTools config)
-         */
-        '/((?!api|_next/static|_next/image|favicon.ico|.well-known).*)',
+        '/product/:path*',
+        '/category/:path*',
+        '/page/:path*',
     ],
 };

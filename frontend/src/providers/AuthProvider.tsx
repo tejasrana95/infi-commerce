@@ -174,9 +174,11 @@ export function CustomerProvider({ children }: { children: React.ReactNode }) {
     useEffect(() => {
         const checkAuth = async () => {
             try {
-                const storedToken = api.getToken();
-                if (storedToken) {
-                    setToken(storedToken);
+                // Access tokens live in memory only, so after a reload rehydrate
+                // them from the httpOnly refresh cookie.
+                const activeToken = api.getToken() ?? await api.refreshSession();
+                if (activeToken) {
+                    setToken(activeToken);
                     const storedCustomer = localStorage.getItem('customer');
                     if (storedCustomer) {
                         setCustomer(JSON.parse(storedCustomer));

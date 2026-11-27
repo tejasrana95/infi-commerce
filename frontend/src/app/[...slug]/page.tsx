@@ -26,6 +26,7 @@ interface UniversalPageProps {
 }
 
 import { serverCacheGet, serverCacheSet } from '@/lib/server-cache';
+import { serializeJsonLd } from '@/lib/json-ld';
 
 async function resolveSlug(storeId: string, slug: string) {
     const cacheKey = `slug:${storeId}:${slug.toLowerCase()}`;
@@ -408,7 +409,7 @@ export default async function UniversalPage({ params, searchParams }: UniversalP
 
         return (
             <>
-                <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+                <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
                 <ProductSeoShell product={product} store={store} />
                 <ProductPageClient product={product} layout={layout} initialReviews={reviewsData} />
             </>

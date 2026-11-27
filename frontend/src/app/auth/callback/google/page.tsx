@@ -55,6 +55,7 @@ export default function GoogleCallbackPage() {
                     } else {
                         // Not a popup, store data and redirect directly
                         api.setToken(response.accessToken);
+                        if (response.refreshToken) api.setRefreshToken(response.refreshToken);
                         const customerData = {
                             _id: response.customer.id || response.customer._id,
                             ...response.customer,

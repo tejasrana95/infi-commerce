@@ -30,6 +30,9 @@ export default function SocialLoginButtons({ onSuccess, onError }: SocialLoginBu
                 if (data.accessToken) {
                     api.setToken(data.accessToken);
                 }
+                if (data.refreshToken) {
+                    api.setRefreshToken(data.refreshToken);
+                }
                 if (data.customer) {
                     const customerData = {
                         _id: data.customer.id || data.customer._id,

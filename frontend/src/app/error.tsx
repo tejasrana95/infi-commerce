@@ -11,6 +11,26 @@ export default function Error({
     reset: () => void;
 }) {
     useEffect(() => {
+        // Version-skew recovery. Next.js 16.2 rejects a router-state header sent
+        // by an older client (open tab / cached bundle) after a deploy with
+        // "The router state header was sent but could not be parsed". A full
+        // reload fetches the current bundle so client and server match again.
+        const message = error?.message || '';
+        const isRouterStateSkew =
+            message.includes('router state header') ||
+            String((error as { digest?: string })?.digest || '').includes('E10');
+
+        if (isRouterStateSkew && typeof window !== 'undefined') {
+            const KEY = 'router-state-skew-reload';
+            const last = Number(sessionStorage.getItem(KEY) || 0);
+            // Reload at most once every 10s so a persistent failure can't loop.
+            if (Date.now() - last > 10_000) {
+                sessionStorage.setItem(KEY, String(Date.now()));
+                window.location.reload();
+                return;
+            }
+        }
+
         // Log the error to an error reporting service
         console.error('Frontend runtime error:', error);
     }, [error]);

@@ -18,8 +18,10 @@ class ApiClient {
     private baseUrl: string;
     private sessionId: string | null = null;
     private token: string | null = null;
-    private refreshToken: string | null = null;
     private storeId: string | null = null;
+    // True once a session exists. Replaces the old `refreshToken` field — the
+    // refresh token itself lives in an httpOnly cookie now.
+    private hasSession = false;
     private isRefreshing = false;
     private failedQueue: Array<{
         resolve: (token: string) => void;
@@ -29,12 +31,26 @@ class ApiClient {
     constructor(baseUrl: string = API_BASE_URL) {
         this.baseUrl = baseUrl;
 
-        // Try to get session/token from localStorage on client
+        // Restore non-sensitive identifiers. Auth tokens are handled separately
+        // below — they must never be persisted in localStorage.
         if (typeof window !== 'undefined') {
             this.sessionId = localStorage.getItem('sessionId');
-            this.token = localStorage.getItem('authToken');
-            this.refreshToken = localStorage.getItem('refreshToken');
             this.storeId = localStorage.getItem('storeId');
+
+            // One-time migration: older builds stored access + refresh tokens in
+            // localStorage, where any XSS could read and exfiltrate them. Move
+            // the refresh token into an httpOnly cookie and drop both keys.
+            const legacyToken = localStorage.getItem('authToken');
+            const legacyRefresh = localStorage.getItem('refreshToken');
+            if (legacyToken) this.token = legacyToken;
+            if (legacyRefresh) {
+                this.hasSession = true;
+                this.setRefreshToken(legacyRefresh);
+            }
+            if (legacyToken || legacyRefresh) {
+                localStorage.removeItem('authToken');
+                localStorage.removeItem('refreshToken');
+            }
         }
     }
 
@@ -50,19 +66,23 @@ class ApiClient {
         }
     }
 
-    // Set auth token
+    // Set access token (kept in memory only — never persisted)
     setToken(token: string) {
-        this.token = token;
-        if (typeof window !== 'undefined') {
-            localStorage.setItem('authToken', token);
-        }
+        this.token = token || null;
+        if (token) this.hasSession = true;
     }
 
-    // Set refresh token
+    // Persist the refresh token in an httpOnly cookie (never in JS-readable storage)
     setRefreshToken(token: string) {
-        this.refreshToken = token;
+        if (!token) return;
+        this.hasSession = true;
         if (typeof window !== 'undefined') {
-            localStorage.setItem('refreshToken', token);
+            void fetch('/api/auth/session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ refreshToken: token }),
+            }).catch(() => { /* session persistence is best-effort */ });
         }
     }
 
@@ -89,15 +109,42 @@ class ApiClient {
         return this.storeId;
     }
 
-    // Clear auth
+    // Clear auth (in-memory token + httpOnly session cookie)
     clearAuth() {
         this.sessionId = null;
         this.token = null;
-        this.refreshToken = null;
+        this.hasSession = false;
         if (typeof window !== 'undefined') {
             localStorage.removeItem('sessionId');
-            localStorage.removeItem('authToken');
-            localStorage.removeItem('refreshToken');
+            void fetch('/api/auth/session', {
+                method: 'DELETE',
+                credentials: 'same-origin',
+            }).catch(() => { /* ignore */ });
+        }
+    }
+
+    // Exchange the httpOnly refresh cookie for a new access token.
+    // Returns the new access token, or null when there is no valid session.
+    async refreshSession(): Promise<string | null> {
+        if (typeof window === 'undefined') return null;
+        try {
+            const res = await fetch('/api/auth/session/refresh', {
+                method: 'POST',
+                credentials: 'same-origin',
+            });
+            if (!res.ok) {
+                this.hasSession = false;
+                return null;
+            }
+            const data = await res.json();
+            if (data?.accessToken) {
+                this.setToken(data.accessToken);
+                return data.accessToken;
+            }
+            return null;
+        } catch {
+            this.hasSession = false;
+            return null;
         }
     }
 
@@ -211,15 +258,16 @@ class ApiClient {
                     throw error;
                 }
 
-                if (!this.refreshToken) {
-                    // No refresh token available, logout
+                // Already retried with a freshly refreshed token — stop here to
+                // avoid a refresh loop when the backend keeps returning 401.
+                if (config?.token) {
                     this.clearAuth();
-                    if (typeof window !== 'undefined') {
-                        window.location.href = '/login';
-                    }
                     throw error;
                 }
 
+                // Always attempt a refresh: after a reload the access token lives
+                // only in memory, so the first protected call may run before
+                // AuthProvider has rehydrated it from the httpOnly cookie.
                 if (this.isRefreshing) {
                     return new Promise((resolve, reject) => {
                         this.failedQueue.push({ resolve, reject });
@@ -240,19 +288,15 @@ class ApiClient {
                 this.isRefreshing = true;
 
                 try {
-                    const refreshResponse = await this.post<{ accessToken: string; refreshToken: string }>(
-                        'auth/customer/refresh',
-                        { refreshToken: this.refreshToken }
-                    );
-
-                    const { accessToken, refreshToken } = refreshResponse;
-
-                    this.setToken(accessToken);
-                    if (refreshToken) this.setRefreshToken(refreshToken);
+                    const accessToken = await this.refreshSession();
+                    if (!accessToken) {
+                        throw new Error('Session expired');
+                    }
 
                     this.processQueue(null, accessToken);
 
-                    // Retry original request
+                    // Retry original request (config.token marks it as retried)
+                    config = { ...config, token: accessToken };
                     const newHeaders = {
                         ...options.headers,
                         'Authorization': `Bearer ${accessToken}`

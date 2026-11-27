@@ -170,9 +170,11 @@ export function usePriceVisibility(): PriceVisibilityResult {
         });
     }, [hasGeoRestrictions, settings?.showPrice]);
 
-    const hasStoredAuthToken = typeof window !== 'undefined' && !!localStorage.getItem('authToken');
-
-    const isUserAuthenticated = isAuthenticated || hasStoredAuthToken;
+    // Trust only the validated auth state from AuthProvider. A bare
+    // `localStorage.authToken` key is trivially forged and must not unlock
+    // gated prices. NOTE: the API must still enforce visibility server-side —
+    // this only removes the obvious client-side bypass.
+    const isUserAuthenticated = isAuthenticated;
 
     const shouldShowPrice = useMemo(() => {
         // If no settings configured, default to showing price

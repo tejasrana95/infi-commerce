@@ -3,6 +3,23 @@ import withBundleAnalyzer from '@next/bundle-analyzer';
 import { withSentryConfig } from "@sentry/nextjs";
 
 
+const CSP_REPORT_ONLY = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'self'",
+  "form-action 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com https://*.sentry.io https://js.stripe.com https://checkout.razorpay.com https://challenges.cloudflare.com https://accounts.google.com https://www.paypal.com https://www.paypalobjects.com https://tawk.to https://*.tawk.to",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https:",
+  // Storefronts call many first-party/third-party endpoints; tighten per deployment.
+  "connect-src 'self' https:",
+  "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://checkout.razorpay.com https://accounts.google.com https://www.youtube.com https://player.vimeo.com https://challenges.cloudflare.com",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+].join('; ');
+
 const isProd = process.env.NODE_ENV === 'production';
 const apiOrigin = process.env.API_ORIGIN
   || process.env.NEXT_PUBLIC_API_ORIGIN
@@ -25,6 +42,12 @@ const nextConfig: NextConfig = {
     optimizeCss: true,
     scrollRestoration: true,
     optimizePackageImports: ['lucide-react', 'react-icons', 'framer-motion', 'swiper', 'react-fast-marquee', 'swr', '@stripe/stripe-js', '@stripe/react-stripe-js'],
+    // Client router cache: keep recently visited pages warm so back/forward and
+    // repeat navigations render instantly instead of refetching every time.
+    staleTimes: {
+      dynamic: 30,
+      static: 300,
+    },
   },
   // Enable compression for smaller transfer sizes and faster TTFB.
   compress: true,
@@ -59,6 +82,18 @@ const nextConfig: NextConfig = {
         headers: [
           { key: 'X-DNS-Prefetch-Control', value: 'on' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self)' },
+          {
+            key: 'Strict-Transport-Security',
+            value: 'max-age=31536000; includeSubDomains',
+          },
+          // CSP is served Report-Only on purpose: this is a multi-tenant
+          // storefront and stores inject their own scripts via theme
+          // `customScripts`. Validate against real stores/credentials before
+          // promoting this to an enforcing `Content-Security-Policy`.
+          { key: 'Content-Security-Policy-Report-Only', value: CSP_REPORT_ONLY },
         ],
       },
       {

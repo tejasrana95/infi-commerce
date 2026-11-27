@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import pkg from "../../package.json";
-import { Geist, Geist_Mono, Playfair_Display } from "next/font/google";
 import { headers, cookies } from "next/headers";
 import "./globals.scss";
 
@@ -28,29 +28,22 @@ const NavigationProgress = dynamic(() => import('@/components/ui/NavigationProgr
 const ClientOnlyWidgets = dynamic(() => import('@/components/core/ClientOnlyWidgets'));
 const DeferredGlobalWidgets = dynamic(() => import('@/components/core/DeferredGlobalWidgets'));
 import { formatFontFamily } from "@/lib/fonts";
+import { serializeJsonLd } from "@/lib/json-ld";
 import { DynamicHeader } from "@/components/layout/DynamicHeader";
 import { DynamicFooter } from "@/components/layout/DynamicFooter";
 import { fetchMenusByIds } from "@/lib/api/server-menu";
+import RouterStateSkewGuard from "@/components/core/RouterStateSkewGuard";
+
+// Request-level memoization: `generateMetadata` and the layout both resolve the
+// same store/currencies. `cache()` collapses those duplicate fetches so the
+// backend is hit once per request instead of twice.
+const getStoreCached = cache((domain: string) => getStore(domain));
+const getCurrenciesCached = cache((storeId: string) => fetchCurrencies(storeId));
 
 
-// Optimized font loading with display: swap to prevent FOIT
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const playfairDisplay = Playfair_Display({
-  variable: "--font-playfair-display",
-  subsets: ["latin"],
-  display: "swap",
-});
+// NOTE: global next/font families were removed — they were only referenced by an
+// orphaned stylesheet and are not applied to the storefront. Typography comes
+// from the per-store Google Fonts stylesheet below (`generateGoogleFontsUrl`).
 
 // ============================================
 // Generate CSS Variables from Theme Config (Server-Side)
@@ -145,7 +138,7 @@ function extractMenuIds(obj: any, menuIds: Set<string>) {
 export async function generateMetadata() {
   const headersList = await headers();
   const domain = headersList.get("host") || "localhost:3000";
-  const store = await getStore(domain);
+  const store = await getStoreCached(domain);
 
   if (!store) {
     return {
@@ -155,7 +148,7 @@ export async function generateMetadata() {
   }
 
   // Fetch currencies for metadata in parallel if needed
-  const currencies = await fetchCurrencies(store._id);
+  const currencies = await getCurrenciesCached(store._id);
   const cookieStore = await cookies();
   const currencyCode = cookieStore.get("currency")?.value || store.currency || "USD";
   const selectedCurrency = currencies.find(c => c.code === currencyCode) || currencies[0];
@@ -205,12 +198,12 @@ export default async function RootLayout({
   // Get store data on the server
   let store;
   try {
-    store = await getStore(domain);
+    store = await getStoreCached(domain);
   } catch (error) {
     // If backend is down, render a fallback UI
     return (
       <html lang="en">
-        <body className={`${geistSans.variable} ${geistMono.variable} ${playfairDisplay.variable}`}>
+        <body>
           <ServerUnavailable />
         </body>
       </html>
@@ -223,22 +216,19 @@ export default async function RootLayout({
   const themeCSSVariables = generateThemeCSSVariables(store?.theme);
   const googleFontsUrl = generateGoogleFontsUrl(store?.theme);
 
-  // Fetch currencies
-  const currencies = store ? await fetchCurrencies(store._id) : [];
+  // Currencies and menus are independent once the store is known — fetch in parallel.
+  const menuIds = new Set<string>();
+  if (store?.theme) extractMenuIds(store.theme, menuIds);
 
-  // Fetch menus separately by menu IDs referenced in theme config
-  let menus: Record<string, any> = {};
-  if (store?.theme) {
-    const menuIds = new Set<string>();
-    extractMenuIds(store.theme, menuIds);
-    if (menuIds.size > 0) {
-      const menuList = await fetchMenusByIds(Array.from(menuIds));
-      menus = menuList.reduce((acc, menu) => {
-        acc[menu._id] = menu;
-        return acc;
-      }, {} as Record<string, any>);
-    }
-  }
+  const [currencies, menus] = await Promise.all([
+    store ? getCurrenciesCached(store._id) : Promise.resolve([] as Currency[]),
+    menuIds.size > 0
+      ? fetchMenusByIds(Array.from(menuIds)).then(list => list.reduce((acc, menu) => {
+          acc[menu._id] = menu;
+          return acc;
+        }, {} as Record<string, any>))
+      : Promise.resolve({} as Record<string, any>),
+  ]);
 
   let selectedCurrency: Currency | undefined;
 
@@ -252,7 +242,7 @@ export default async function RootLayout({
   if (store && !store.isActive) {
     return (
       <html lang="en" suppressHydrationWarning>
-        <body className={`${geistSans.variable} ${geistMono.variable} ${playfairDisplay.variable}`} suppressHydrationWarning>
+        <body suppressHydrationWarning>
           <StoreInactive />
         </body>
       </html>
@@ -310,14 +300,15 @@ export default async function RootLayout({
           https://inficommerce.com
         */}
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} ${playfairDisplay.variable}`} suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <NavigationProgress />
+        <RouterStateSkewGuard />
         {store && (
           <>
             <script
               type="application/ld+json"
               dangerouslySetInnerHTML={{
-                __html: JSON.stringify({
+                __html: serializeJsonLd({
                   "@context": "https://schema.org",
                   "@type": "Organization",
                   "@id": `https://${domain}/#organization`,
@@ -331,7 +322,7 @@ export default async function RootLayout({
             <script
               type="application/ld+json"
               dangerouslySetInnerHTML={{
-                __html: JSON.stringify({
+                __html: serializeJsonLd({
                   "@context": "https://schema.org",
                   "@type": "Store",
                   "@id": `https://${domain}/#store`,
